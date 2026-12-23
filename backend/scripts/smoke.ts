@@ -1,5 +1,6 @@
 // Browser smoke test: serves the built UI and the API on a throwaway database, opens the main
-// pages in headless Chromium, answers one question and checks that a Mermaid diagram draws.
+// pages in headless Chromium, answers one question (which then folds until due) and checks that
+// a Mermaid diagram draws.
 // Fails on page errors, console errors and API 5xx responses. AI is switched off in code,
 // so no Claude call is made even when a key is configured. Run `npm run build` first.
 // SMOKE_BROWSER_CHANNEL=msedge (or chrome) uses an installed browser instead of Playwright's.
@@ -119,6 +120,16 @@ await visit('answer a question', `#/lessons/${lessonId}`, async (p) => {
   await p.getByRole('radio', { name: /Three/ }).click()
   await p.getByRole('button', { name: 'Fairly sure' }).click()
   await p.getByText('Correct.').waitFor()
+})
+await visit('answered question folds until due', `#/lessons/${lessonId}`, async (p) => {
+  await p.reload()
+  const folded = p.locator('.question.folded', { hasText: 'A host connects' })
+  await folded.waitFor()
+  if (!/\bright\b/.test((await folded.getAttribute('class')) ?? '')) throw new Error('a folded right answer should show as right')
+  await folded.click()
+  await p.getByRole('radio', { name: /Three/ }).waitFor()
+  await p.getByRole('button', { name: 'Hide' }).click()
+  await folded.waitFor()
 })
 await visit('practice', '#/practice', heading(/Reviews/))
 await visit('review', '#/review', (p) => p.locator('h1').first().waitFor())
