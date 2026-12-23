@@ -22,7 +22,7 @@ testing come in Phase 2. Phase 1 is useful on its own.
 
 ## Stack
 
-**Decided: TypeScript end to end** on Node 22+. One language, one `npm` toolchain,
+**Decided: TypeScript end to end** on Node 26+. One language, one `npm` toolchain,
 and schemas shared between the API and the UI (`shared/`).
 
 | Concern | Choice | Notes |
@@ -31,7 +31,7 @@ and schemas shared between the API and the UI (`shared/`).
 | Migrations | Numbered SQL files in `backend/src/db/migrations/` | Applied automatically on start and tracked in `schema_migrations`. The SQL mirrors `docs/data-model.md` exactly (partial unique indexes, CHECKs), which an ORM schema would not. Moving to Postgres means porting these files. |
 | HTTP | Hono + `@hono/node-server` | `backend/src/app.ts` |
 | Validation | Zod 4 | API input and every Claude response |
-| AI | `@anthropic-ai/sdk`, `claude-opus-5-5` | Structured outputs from the Zod schemas; server-side refusal fallback enabled; model overridable with `LEARNING_MODEL` |
+| AI | `@anthropic-ai/sdk`, `claude-opus-5-6` | Structured outputs from the Zod schemas; server-side refusal fallback enabled; model overridable with `LEARNING_MODEL` |
 | UI | React 19 + Vite, React Flow + dagre | Learning Studio light styles |
 | Tests | Vitest | `backend/test/` |
 | Spaced repetition (Phase 2) | `ts-fsrs` | |

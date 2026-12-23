@@ -11,7 +11,7 @@ if (existsSync(envFile)) process.loadEnvFile(envFile)
 export const config = {
   port: Number(process.env.PORT ?? 8787),
   dbPath: resolve(ROOT, process.env.DB_PATH ?? join('data', 'learning-studio.db')),
-  model: process.env.LEARNING_MODEL ?? 'claude-opus-5-5',
+  model: process.env.LEARNING_MODEL ?? 'claude-opus-5-6',
   promptsDir: join(ROOT, 'prompts'),
   seedDir: join(ROOT, 'seed'),
   distDir: join(ROOT, 'dist'),
