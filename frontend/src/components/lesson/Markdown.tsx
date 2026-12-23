@@ -1,6 +1,8 @@
 // The small Markdown subset lesson text uses: paragraphs, bullet and numbered lists,
-// fenced code, **bold**, *italic* and `code`. Rendered as React elements, never as HTML.
+// fenced code, **bold**, *italic* and `code`. Rendered as React elements, never as HTML,
+// except a ```mermaid fence, which MermaidDiagram draws as a sanitised SVG.
 import type { ReactNode } from 'react'
+import { MermaidDiagram } from './MermaidDiagram'
 
 // Code spans open and close with the same run of backticks, so `` `a`.`b` `` can hold backticks
 // (BigQuery names). Underscore emphasis needs a word boundary, so dbt_alice stays as written.
@@ -44,14 +46,19 @@ export function Markdown({ text }: { text: string }) {
       continue
     }
     if (line.trimStart().startsWith('```')) {
+      const lang = line.trim().slice(3).trim().toLowerCase()
       const code: string[] = []
       i++
       while (i < lines.length && !lines[i].trimStart().startsWith('```')) code.push(lines[i++])
       i++
       out.push(
-        <pre key={out.length} className="code-block">
-          <code>{code.join('\n')}</code>
-        </pre>,
+        lang === 'mermaid' ? (
+          <MermaidDiagram key={out.length} source={code.join('\n')} />
+        ) : (
+          <pre key={out.length} className="code-block">
+            <code>{code.join('\n')}</code>
+          </pre>
+        ),
       )
       continue
     }

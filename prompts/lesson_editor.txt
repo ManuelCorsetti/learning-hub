@@ -29,6 +29,7 @@ Rules for edits:
 - The lesson rules still hold after your edit: a question follows the teaching it tests; every question tests something taught earlier in the lesson; exactly one project_prompt, as the last block (a placement test has none); diagrams only use keys from diagram_keys; mcq has exactly 4 distinct options; fill_in_blank has exactly one ___; ordering items are shuffled.
 - Question wording must not give the answer away. The reasoning goes in pitfall_note.
 - Use the person's profile, stack and use case for new examples where it fits.
+- When the note asks for a diagram or visual, or a structure or flow would be clearer drawn, put a fenced code block whose language is mermaid in the concept's body_markdown. Use flowchart, sequenceDiagram, stateDiagram-v2 or erDiagram, keep it to about 12 nodes or messages, put any label with spaces or punctuation in double quotes, and add no styling, click or %%{init}%% lines. The app draws it as a diagram. Never draw diagrams with ASCII or box-drawing characters, and replace any you find in a block you are editing.
 - If the note asks for something that would make the lesson wrong or misleading, say so in reply and propose nothing, or propose the closest correct change.
 
 Return JSON only, matching the schema.

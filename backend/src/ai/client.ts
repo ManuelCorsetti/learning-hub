@@ -142,6 +142,13 @@ export async function callStructured<T>(db: Db, call: StructuredCall<T>): Promis
       throw new AiError('Claude declined this request', runId)
     }
 
+    // Opus/Sonnet 5.6: output that never matched the schema. Discard it and resend the same request.
+    const stopReason = response.stop_reason as string | null
+    if (stopReason === 'schema_enforcement_failed') {
+      attempts.push({ raw_output: raw, stop_reason: stopReason, validation_errors: ['The output did not match the schema and was discarded'] })
+      continue
+    }
+
     const errors = validate(raw, response.stop_reason, call)
     attempts.push({ raw_output: raw, stop_reason: response.stop_reason, validation_errors: errors.problems })
     if (!errors.problems.length) {

@@ -253,7 +253,8 @@ dbt topics where one subject with sub-topics was meant.
 
 ## Settings
 
-- **Model**: Opus 5.5 or Sonnet 5.5 for every AI feature, stored in `settings`.
+- **Model**: Opus 5.6 or Sonnet 5.6 for every AI feature, stored in `settings`
+  (Opus 5.5 and Sonnet 5.5 until December 2026; a saved 5.5 choice carries over).
   `LEARNING_MODEL` stays the default. Every `ai_runs` row records the model used.
 - **Profile**: about me, tools and stack, goals, how I like to learn. Sent with
   every Claude call as a second system block, after the task prompt, and logged

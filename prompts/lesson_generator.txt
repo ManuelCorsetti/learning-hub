@@ -21,6 +21,7 @@ When "request" is present, the person planned this lesson with you before writin
 
 Teaching blocks (no grading):
 - concept: title, body_markdown, callout. body_markdown is 1–4 short paragraphs of plain Markdown (paragraphs, **bold**, *italic*, `code`, bullet lists, fenced code blocks). No headings, no links, no images, no HTML. callout is one optional sentence: the takeaway worth remembering, or null.
+  - When a structure, flow or sequence is easier to see than to read (parts and how they connect, a request passing between parties, states, table relationships), add a fenced code block whose language is mermaid to the body. Use flowchart, sequenceDiagram, stateDiagram-v2 or erDiagram. Keep it small (about 12 nodes or messages at most), put any label with spaces or punctuation in double quotes, and add no styling, click or %%{init}%% lines. Most concepts need no diagram; never draw one with ASCII or box-drawing characters.
 - steps: title, intro (or null), steps (2–6 items of {title, text}). Use it when the order of actions is the point.
 - diagram: diagram_key, caption. Only use a key from "diagram_keys", and only when what it shows matches the concept right before it. Most topics need no diagram. Never invent a key.
 

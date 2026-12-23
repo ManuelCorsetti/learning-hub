@@ -262,6 +262,10 @@ a.card:hover, button.card:hover { transform: translateY(-3px); box-shadow: 0 14p
 .code-block { position: relative; background: #263d36; color: #e6ede7; padding: 18px 20px; border-radius: 3px; font: 400 13px/1.6 var(--mono); overflow-x: auto; white-space: pre; }
 .code-block code { background: none; padding: 0; color: inherit; }
 .code-block .lang { position: absolute; top: 6px; right: 10px; font-size: 10px; color: #8fa79b; text-transform: uppercase; }
+.mermaid-diagram { margin: 20px 0; padding: 18px; background: #fff; border: 1px solid var(--line); border-radius: 3px; overflow-x: auto; text-align: center; }
+.mermaid-diagram svg { max-width: 100%; height: auto; }
+.mermaid-diagram.loading { color: var(--faint); font: 400 13px var(--mono); padding: 28px; }
+.chat-msg .mermaid-diagram, .block-preview .mermaid-diagram { margin: 8px 0 0; padding: 10px; }
 .callout { display: flex; gap: 13px; align-items: flex-start; background: var(--wash); padding: 17px 19px; border-left: 3px solid var(--orange); margin-top: 27px; }
 .callout .spark { color: var(--orange); font-size: 17px; }
 .callout p { margin: 0; color: #536057; font-size: 14px; line-height: 1.6; }
