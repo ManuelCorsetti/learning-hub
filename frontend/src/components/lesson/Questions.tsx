@@ -92,8 +92,9 @@ export function QuestionCard({
   const verdict = !result ? '' : result.is_correct === null ? 'logged' : result.is_correct ? 'right' : result.score >= 0.5 ? 'partly' : 'wrong'
 
   if (folded) {
+    const last = progress?.last_correct === true ? 'right' : progress?.last_correct === false ? 'wrong' : ''
     return (
-      <button className="question folded" onClick={() => setFolded(false)} aria-expanded={false} title="Not due yet. Open to test yourself again.">
+      <button className={`question folded ${last}`} onClick={() => setFolded(false)} aria-expanded={false} title="Not due yet. Open to test yourself again.">
         <span className="q-head">
           <span className="q-kind">{KIND_LABELS[block.type]}</span>
           {progress && <ProgressNote progress={progress} />}
