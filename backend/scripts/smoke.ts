@@ -3,7 +3,8 @@
 // Fails on page errors, console errors and API 5xx responses. AI is switched off in code,
 // so no Claude call is made even when a key is configured. Run `npm run build` first.
 // SMOKE_BROWSER_CHANNEL=msedge (or chrome) uses an installed browser instead of Playwright's.
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+// SMOKE_SCREENSHOTS=<folder> saves a screenshot of each page there (CI uploads them on failure).
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -17,8 +18,10 @@ import { config, ROOT } from '../src/config'
 import { get, openDb } from '../src/db/connection'
 import { seedIfEmpty } from '../src/db/seed'
 import { importSeedArticles } from '../src/services/articles'
+import { USER } from '../src/services/events'
 import { createLesson } from '../src/services/lessons'
-import { listTopics } from '../src/services/topics'
+import { createLink } from '../src/services/links'
+import { createTopic, listTopics } from '../src/services/topics'
 
 if (!existsSync(join(config.distDir, 'index.html'))) {
   console.error('No built UI in dist/. Run `npm run build` first.')
@@ -50,6 +53,9 @@ const blocks: Block[] = [
   { type: 'project_prompt', id: 'project', description: 'Sketch your own setup.', success_criteria: ['Drawn'] },
 ]
 const { lessonId } = createLesson(db, { topicId: topic.id, title: 'Smoke test lesson', origin: 'user', createdBy: 'user', blocks })
+// A prerequisite chain wide enough that the graph has to zoom out, so fitView padding shows.
+const chain = Array.from({ length: 6 }, (_, i) => createTopic(db, USER, { title: `Graph step ${i + 1}`, area_id: topic.area_id }))
+chain.slice(1).forEach((t, i) => createLink(db, { from_topic_id: chain[i].id, to_topic_id: t.id, link_type: 'prerequisite_of' }))
 
 const app = new Hono()
 app.route('/', createApp(db, { aiAvailable: () => false }))
@@ -66,6 +72,9 @@ page.on('pageerror', (err) => problems.push(`page error: ${err.message}`))
 page.on('console', (msg) => msg.type() === 'error' && problems.push(`console error: ${msg.text()}`))
 page.on('response', (res) => res.status() >= 500 && problems.push(`HTTP ${res.status()} ${res.url()}`))
 
+const shots = process.env.SMOKE_SCREENSHOTS
+if (shots) mkdirSync(shots, { recursive: true })
+
 async function visit(name: string, hash: string, check: (page: Page) => Promise<unknown>) {
   try {
     await page.goto(`${base}/${hash}`)
@@ -75,12 +84,30 @@ async function visit(name: string, hash: string, check: (page: Page) => Promise<
     problems.push(`${name}: ${err instanceof Error ? err.message.split('\n')[0] : err}`)
     console.log(`FAIL  ${name}`)
   }
+  if (shots) await page.screenshot({ path: join(shots, `${name.replace(/[^a-z0-9]+/gi, '-')}.png`), fullPage: true })
 }
 
 const heading = (text: string | RegExp) => (p: Page) => p.getByRole('heading', { name: text }).first().waitFor()
 
 await visit('home', '#/', heading(/What do you want to get/))
 await visit('area', `#/areas/${topic.area_id}`, (p) => p.getByText(topic.title).first().waitFor())
+await page.emulateMedia({ colorScheme: 'dark' })
+await visit('area graph, with the OS in dark mode', `#/areas/${topic.area_id}?view=graph`, async (p) => {
+  const flow = p.locator('.react-flow')
+  await p.locator('.react-flow__node').nth(chain.length).waitFor()
+  await p.waitForTimeout(500) // let fitView settle
+  const classes = (await flow.getAttribute('class')) ?? ''
+  if (!classes.split(/\s+/).includes('light') || classes.split(/\s+/).includes('dark')) {
+    throw new Error(`the graph should stay light, its classes are "${classes}"`)
+  }
+  const canvas = (await flow.boundingBox())!
+  for (const node of await p.locator('.react-flow__node').all()) {
+    const b = (await node.boundingBox())!
+    const margin = Math.min(b.x - canvas.x, b.y - canvas.y, canvas.x + canvas.width - b.x - b.width, canvas.y + canvas.height - b.y - b.height)
+    if (margin < 16) throw new Error(`a graph node is ${Math.round(margin)}px from the canvas edge; fitView padding is missing`)
+  }
+})
+await page.emulateMedia({ colorScheme: 'light' })
 await visit('topic', `#/topics/${topic.id}`, heading(topic.title))
 await visit('imported lesson', `#/lessons/${article.id}`, (p) => p.locator('.block-diagram').first().waitFor())
 await visit('lesson with a Mermaid diagram', `#/lessons/${lessonId}`, async (p) => {

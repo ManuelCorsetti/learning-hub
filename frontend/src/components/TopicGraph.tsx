@@ -110,7 +110,8 @@ export function TopicGraph({ areaId, onOpen }: { areaId: string; onOpen: (topicI
           nodes={flow.nodes}
           edges={flow.edges}
           fitView
-          fitViewOptions={{ padding: 0.2, maxZoom: 1.2 }}
+          fitViewOptions={{ padding: '8%', maxZoom: 1.2 }}
+          forceColorMode="light"
           nodesConnectable={false}
           proOptions={{ hideAttribution: true }}
           onNodeClick={(_, node) => kindOf.get(node.id) === 'topic' && onOpen(node.id)}
