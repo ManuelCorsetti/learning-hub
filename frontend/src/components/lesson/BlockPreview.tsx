@@ -1,5 +1,6 @@
 // A compact, read-only view of one block, for diffs.
 import type { Block } from '../../../../shared/lessons'
+import { CodeBlock } from './CodeBlock'
 import { Inline, Markdown } from './Markdown'
 
 const KIND: Record<Block['type'], string> = {
@@ -90,9 +91,7 @@ function Body({ block: b }: { block: Block }) {
       return (
         <>
           <p>{b.question}</p>
-          <pre className="code-block">
-            <code>{b.snippet}</code>
-          </pre>
+          <CodeBlock code={b.snippet} language={b.language} label={null} />
           <p>
             Expected: <code>{b.expected_answer}</code>
             {b.acceptable_answers.map((a) => (

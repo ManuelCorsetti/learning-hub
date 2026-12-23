@@ -2,6 +2,7 @@
 // fenced code, **bold**, *italic* and `code`. Rendered as React elements, never as HTML,
 // except a ```mermaid fence, which MermaidDiagram draws as a sanitised SVG.
 import type { ReactNode } from 'react'
+import { CodeBlock } from './CodeBlock'
 import { MermaidDiagram } from './MermaidDiagram'
 
 // Code spans open and close with the same run of backticks, so `` `a`.`b` `` can hold backticks
@@ -55,9 +56,7 @@ export function Markdown({ text }: { text: string }) {
         lang === 'mermaid' ? (
           <MermaidDiagram key={out.length} source={code.join('\n')} />
         ) : (
-          <pre key={out.length} className="code-block">
-            <code>{code.join('\n')}</code>
-          </pre>
+          <CodeBlock key={out.length} code={code.join('\n')} language={lang} />
         ),
       )
       continue

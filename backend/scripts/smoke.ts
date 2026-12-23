@@ -12,7 +12,7 @@ import { join } from 'node:path'
 import { serve } from '@hono/node-server'
 import { serveStatic } from '@hono/node-server/serve-static'
 import { Hono } from 'hono'
-import { chromium, type Page } from 'playwright'
+import { chromium, type Locator, type Page } from 'playwright'
 import type { Block } from '../../shared/lessons'
 import { createApp } from '../src/app'
 import { config, ROOT } from '../src/config'
@@ -41,7 +41,8 @@ const blocks: Block[] = [
     type: 'concept',
     id: 'roles',
     title: 'Hosts, clients and servers',
-    body_markdown: 'One host runs one client per server.\n\n```mermaid\nflowchart LR\n  H["Host"] --> C["Client 1"]\n  C <-->|"JSON-RPC"| S["Server"]\n```',
+    body_markdown:
+      'One host runs one client per server.\n\n```mermaid\nflowchart LR\n  H["Host"] --> C["Client 1"]\n  C <-->|"JSON-RPC"| S["Server"]\n```\n\n```python\ndef connect(server):\n    return "ok"\n```',
     callout: null,
   },
   {
@@ -94,6 +95,20 @@ async function visit(name: string, hash: string, check: (page: Page) => Promise<
   if (shots) await page.screenshot({ path: join(shots, `${name.replace(/[^a-z0-9]+/gi, '-')}.png`), fullPage: true })
 }
 
+/** Fills a side panel past its height, scrolls to the end and checks Minimise is still at the top. */
+async function minimiseStaysInView(p: Page, panel: Locator) {
+  await panel.evaluate((el) => {
+    el.insertAdjacentHTML('beforeend', '<div class="smoke-spacer" style="height: 3000px; flex: none"></div>')
+    el.scrollTop = el.scrollHeight
+  })
+  const box = (await panel.getByRole('button', { name: 'Minimise' }).boundingBox())!
+  const head = (await panel.locator('.panel-head').boundingBox())!
+  await panel.evaluate((el) => el.querySelector('.smoke-spacer')!.remove())
+  if (box.y < 0 || box.y > 80) throw new Error(`Minimise scrolled out of view (y = ${Math.round(box.y)})`)
+  // Flush with the top, so the scrolled content cannot show above it.
+  if (Math.abs(head.y) > 1) throw new Error(`the panel head should stick to the top edge, it is at y = ${Math.round(head.y)}`)
+}
+
 const heading = (text: string | RegExp) => (p: Page) => p.getByRole('heading', { name: text }).first().waitFor()
 
 await visit('home', '#/', heading(/What do you want to get/))
@@ -121,6 +136,8 @@ await visit('lesson with a Mermaid diagram', `#/lessons/${lessonId}`, async (p) 
   await p.locator('.mermaid-diagram svg').waitFor()
   if (await p.getByText('could not draw').count()) throw new Error('the Mermaid diagram did not draw')
   await p.locator('.mermaid-diagram svg').getByText('JSON-RPC').waitFor()
+  await p.locator('.code-block .hljs-keyword', { hasText: 'def' }).waitFor()
+  await p.locator('.code-block .hljs-string', { hasText: '"ok"' }).waitFor()
 })
 await visit('answer a question', `#/lessons/${lessonId}`, async (p) => {
   await p.getByRole('radio', { name: /Three/ }).click()
@@ -154,6 +171,17 @@ await visit('notes & edits, one conversation per note', `#/lessons/${lessonId}`,
   await conversations.nth(1).locator('.conversation-head').click()
   await conversations.nth(1).getByText('Older reply').waitFor()
   if (await conversations.first().getByText('Newer reply').count()) throw new Error('opening one conversation should fold the other')
+  // It minimises to a tab instead of closing, and Minimise stays in view however far the panel scrolls.
+  const panel = p.locator('.panel.coauthor')
+  if (await panel.getByRole('button', { name: 'Close' }).count()) throw new Error('Notes & edits should minimise, not close')
+  await minimiseStaysInView(p, panel)
+  await panel.getByRole('button', { name: 'Minimise' }).click()
+  await panel.waitFor({ state: 'hidden' })
+  await p.locator('.panel-tab', { hasText: 'Notes & edits' }).click()
+  await panel.waitFor()
+  await p.keyboard.press('Escape')
+  await panel.waitFor({ state: 'hidden' })
+  await p.locator('.panel-tab', { hasText: 'Notes & edits' }).waitFor()
 })
 // The page is told AI is on so the selection buttons show; the server still has it off, so nothing reaches Claude.
 await page.route('**/api/home', async (route) => {
@@ -166,6 +194,24 @@ await visit('edit a selected passage', `#/lessons/${lessonId}`, async (p) => {
   await p.getByRole('button', { name: /Edit this/ }).click()
   await p.locator('.note-form .ask-quote', { hasText: 'One host runs one client per server.' }).waitFor()
   await p.getByRole('button', { name: 'Extend this' }).waitFor()
+})
+await visit('minimise and restore Ask Claude', `#/lessons/${lessonId}`, async (p) => {
+  await p.reload()
+  await p.locator('[data-block-id="roles"] .md p').first().selectText()
+  await p.getByRole('button', { name: /Ask Claude/ }).click()
+  const panel = p.locator('.ask-panel')
+  await panel.locator('.ask-quote', { hasText: 'One host runs one client per server.' }).waitFor()
+  await panel.locator('textarea').fill('a half-typed question')
+  if (await panel.getByRole('button', { name: 'Close' }).count()) throw new Error('Ask Claude should minimise, not close')
+  await minimiseStaysInView(p, panel)
+  await panel.getByRole('button', { name: 'Minimise' }).click()
+  await panel.waitFor({ state: 'hidden' })
+  await p.locator('.panel-tab', { hasText: 'Ask Claude' }).click()
+  await panel.waitFor()
+  if ((await panel.locator('textarea').inputValue()) !== 'a half-typed question') throw new Error('the draft question was lost')
+  await p.keyboard.press('Escape')
+  await panel.waitFor({ state: 'hidden' })
+  await p.locator('.panel-tab', { hasText: 'Ask Claude' }).waitFor()
 })
 await page.unroute('**/api/home')
 await visit('practice', '#/practice', heading(/Reviews/))

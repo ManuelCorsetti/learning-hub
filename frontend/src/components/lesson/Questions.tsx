@@ -5,6 +5,7 @@ import { CONFIDENCE_LABELS, CONFIDENCES, type Confidence } from '../../../../sha
 import type { AttemptResult, ItemProgress } from '../../../../shared/api'
 import { BLANK, type BlockOf, type InteractiveBlock } from '../../../../shared/lessons'
 import { useAction } from '../../api'
+import { CodeBlock } from './CodeBlock'
 import { Inline } from './Markdown'
 import { relativeTime } from '../status'
 
@@ -272,10 +273,7 @@ function CodeChallenge({ block, draft, setDraft, locked, result }: WidgetProps<'
       <p className="q-text">
         <Inline text={block.question} />
       </p>
-      <pre className="code-block">
-        <span className="lang">{block.language}</span>
-        <code>{block.snippet}</code>
-      </pre>
+      <CodeBlock code={block.snippet} language={block.language} />
       <textarea
         aria-label="Your answer"
         className="code-answer"

@@ -36,8 +36,12 @@ const label = (i: number) => String(i + 1).padStart(2, '0')
 
 export function LessonPage({ lessonId, aiAvailable }: { lessonId: string; aiAvailable: boolean }) {
   const { data: lesson, error } = useApi<LessonView>(`/lessons/${lessonId}`)
-  // Kept outside <Lesson> so the panel stays open when an accepted edit loads the new version.
-  const [coauthor, setCoauthor] = useState<{ open: boolean; blockId: string | null; draft?: string; quote?: string }>({ open: false, blockId: null })
+  // Kept outside <Lesson> so the panel stays open when an accepted edit loads the new version. Once
+  // opened it only minimises; opening it again (Notes & edits, Note, Edit this) brings it back.
+  const [coauthor, setCoauthor] = useState<{ open: boolean; minimized?: boolean; blockId: string | null; draft?: string; quote?: string }>({
+    open: false,
+    blockId: null,
+  })
   useEffect(() => {
     const onNote = (e: Event) => setCoauthor({ open: true, ...(e as CustomEvent<NoteEventDetail>).detail })
     window.addEventListener(NOTE_EVENT, onNote)
@@ -59,10 +63,11 @@ export function LessonPage({ lessonId, aiAvailable }: { lessonId: string; aiAvai
           blockId={coauthor.blockId}
           draft={coauthor.draft}
           quote={coauthor.quote}
-          setBlockId={(blockId) => setCoauthor({ open: true, blockId })}
-          clearQuote={() => setCoauthor((c) => ({ open: true, blockId: c.blockId }))}
+          setBlockId={(blockId) => setCoauthor((c) => ({ open: true, minimized: c.minimized, blockId }))}
+          clearQuote={() => setCoauthor((c) => ({ open: true, minimized: c.minimized, blockId: c.blockId }))}
           aiAvailable={aiAvailable}
-          onClose={() => setCoauthor({ open: false, blockId: null })}
+          minimized={Boolean(coauthor.minimized)}
+          setMinimized={(minimized) => setCoauthor((c) => ({ ...c, minimized }))}
         />
       )}
     </>

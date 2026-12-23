@@ -1,12 +1,13 @@
 // Notes & edits: write a note about the lesson, one block or a selected passage; Claude replies and
 // may suggest an edit, shown as a diff. Accepting saves a new version. Each note is a conversation
 // of its own, folded once it is not the one in view. Also the version history, with restore.
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type Dispatch, type FormEvent, type SetStateAction } from 'react'
 import type { ConversationView, LessonPatchView, LessonView, PatchChange } from '../../../shared/api'
 import type { Block } from '../../../shared/lessons'
 import { api, useAction, useApi } from '../api'
 import { BlockPreview, blockKind } from './lesson/BlockPreview'
 import { Markdown } from './lesson/Markdown'
+import { PanelTab } from './PanelTab'
 import { formatDateTime } from './status'
 
 const blockLabel = (b: Block | undefined) => (b ? ('title' in b ? b.title : blockKind(b)) : 'a block')
@@ -19,7 +20,8 @@ export function CoauthorPanel({
   setBlockId,
   clearQuote,
   aiAvailable,
-  onClose,
+  minimized,
+  setMinimized,
 }: {
   lesson: LessonView
   blockId: string | null
@@ -30,52 +32,86 @@ export function CoauthorPanel({
   setBlockId: (id: string | null) => void
   clearQuote: () => void
   aiAvailable: boolean
-  onClose: () => void
+  /** Minimised, the panel stays mounted (keeping drafts and replies in progress) behind a tab. */
+  minimized: boolean
+  setMinimized: (m: boolean) => void
 }) {
   const { data: conversations, error } = useApi<ConversationView[]>(`/lessons/${lesson.id}/conversations`)
   const [tab, setTab] = useState<'notes' | 'history'>('notes')
+  // Notes and replies waiting on Claude, and replies that arrived while minimised, show on the tab.
+  const [working, setWorking] = useState(0)
+  const messageCount = (conversations ?? []).reduce((n, c) => n + c.messages.length, 0)
+  const [seen, setSeen] = useState<number | null>(null)
+  const pendingEdit = (conversations ?? []).some((c) => c.messages.some((m) => m.patch?.status === 'pending' && !m.patch.stale))
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    // The Ask panel sits on top; Escape minimises that one first.
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !document.querySelector('.ask-panel:not(.minimized)') && setMinimized(true)
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+  }, [setMinimized])
   useEffect(() => {
     if (blockId || quote) setTab('notes')
   }, [blockId, quote])
+  useEffect(() => {
+    if (!minimized && conversations) setSeen(messageCount)
+  }, [minimized, conversations, messageCount])
+  const unread = seen !== null && messageCount > seen
 
   return (
-    <aside className="panel coauthor" aria-label="Notes and edits">
-      <div className="panel-head">
-        <div className="tabs" role="tablist">
-          <button className={tab === 'notes' ? 'active' : ''} onClick={() => setTab('notes')}>
-            Notes & edits
-          </button>
-          <button className={tab === 'history' ? 'active' : ''} onClick={() => setTab('history')}>
-            History · v{lesson.version.version_no}
+    <>
+      {minimized && (
+        <PanelTab
+          label="✎ Notes & edits"
+          highlight={unread}
+          onOpen={() => setMinimized(false)}
+          status={
+            working > 0 ? <span className="spinner" aria-label="Claude is replying" /> : unread ? <b>New reply</b> : pendingEdit && <small>edit to review</small>
+          }
+        />
+      )}
+      <aside className={`panel coauthor ${minimized ? 'minimized' : ''}`} aria-label="Notes and edits">
+        <div className="panel-head">
+          <div className="tabs" role="tablist">
+            <button className={tab === 'notes' ? 'active' : ''} onClick={() => setTab('notes')}>
+              Notes & edits
+            </button>
+            <button className={tab === 'history' ? 'active' : ''} onClick={() => setTab('history')}>
+              History · v{lesson.version.version_no}
+            </button>
+          </div>
+          <button className="icon-btn minimise" onClick={() => setMinimized(true)} aria-label="Minimise" title="Minimise to read the lesson; your notes stay">
+            ›
           </button>
         </div>
-        <button className="icon-btn close" onClick={onClose} aria-label="Close">
-          ×
-        </button>
-      </div>
-      {error && <p className="error">{error}</p>}
-      {tab === 'notes' ? (
-        <Notes
-          lesson={lesson}
-          conversations={conversations ?? []}
-          blockId={blockId}
-          draft={draft}
-          quote={quote}
-          setBlockId={setBlockId}
-          clearQuote={clearQuote}
-          aiAvailable={aiAvailable}
-        />
-      ) : (
-        <History lesson={lesson} />
-      )}
-    </aside>
+        {error && <p className="error">{error}</p>}
+        {tab === 'notes' ? (
+          <Notes
+            lesson={lesson}
+            conversations={conversations ?? []}
+            blockId={blockId}
+            draft={draft}
+            quote={quote}
+            setBlockId={setBlockId}
+            clearQuote={clearQuote}
+            aiAvailable={aiAvailable}
+            setWorking={setWorking}
+          />
+        ) : (
+          <History lesson={lesson} />
+        )}
+      </aside>
+    </>
   )
+}
+
+/** Counts this component's request towards the panel's "Claude is replying" while it runs. */
+function useReportBusy(busy: boolean, setWorking: Dispatch<SetStateAction<number>>) {
+  useEffect(() => {
+    if (!busy) return
+    setWorking((n) => n + 1)
+    return () => setWorking((n) => n - 1)
+  }, [busy, setWorking])
 }
 
 /** One-click requests for a selected passage. */
@@ -98,6 +134,7 @@ function Notes({
   setBlockId,
   clearQuote,
   aiAvailable,
+  setWorking,
 }: {
   lesson: LessonView
   conversations: ConversationView[]
@@ -107,11 +144,13 @@ function Notes({
   setBlockId: (id: string | null) => void
   clearQuote: () => void
   aiAvailable: boolean
+  setWorking: Dispatch<SetStateAction<number>>
 }) {
   const [text, setText] = useState(draft ?? '')
   // undefined: the newest conversation is open; null: all folded.
   const [openId, setOpenId] = useState<string | null | undefined>(undefined)
   const { busy, error, run } = useAction()
+  useReportBusy(busy, setWorking)
   const input = useRef<HTMLTextAreaElement>(null)
   useEffect(() => {
     if (draft) setText(draft)
@@ -207,6 +246,7 @@ function Notes({
               open={c.id === open}
               onToggle={() => setOpenId(c.id === open ? null : c.id)}
               aiAvailable={aiAvailable}
+              setWorking={setWorking}
             />
           ))}
         </div>
@@ -221,15 +261,18 @@ function Conversation({
   open,
   onToggle,
   aiAvailable,
+  setWorking,
 }: {
   lesson: LessonView
   conversation: ConversationView
   open: boolean
   onToggle: () => void
   aiAvailable: boolean
+  setWorking: Dispatch<SetStateAction<number>>
 }) {
   const [text, setText] = useState('')
   const { busy, error, run } = useAction()
+  useReportBusy(busy, setWorking)
   const byId = new Map(lesson.blocks.map((b) => [b.id, b]))
   const { messages } = conversation
   const first = messages[0]

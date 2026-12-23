@@ -28,6 +28,7 @@
     "@dagrejs/dagre": "3.1.5",
     "@hono/node-server": "2.1.13",
     "@xyflow/react": "13.1.0",
+    "highlight.js": "11.13.0",
     "hono": "5.0.3",
     "mermaid": "12.4.1",
     "react": "19.3.1",

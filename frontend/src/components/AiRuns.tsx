@@ -3,6 +3,7 @@ import { useState } from 'react'
 import type { AiRunDetail, AiRunSummary } from '../../../shared/api'
 import { useApi } from '../api'
 import { modelLabel } from '../pages/SettingsPage'
+import { CodeBlock } from './lesson/CodeBlock'
 import { formatDateTime } from './status'
 
 export function AiRuns() {
@@ -67,12 +68,12 @@ function RunDetail({ id }: { id: string }) {
             {a.stop_reason && <span className="small muted"> · stop: {a.stop_reason}</span>}
           </h4>
           {a.validation_errors.length > 0 && <pre className="code-block error-block">{a.validation_errors.join('\n')}</pre>}
-          {a.raw_output && <pre className="code-block">{pretty(a.raw_output)}</pre>}
+          {a.raw_output && <CodeBlock code={pretty(a.raw_output)} language="json" label={null} />}
         </div>
       ))}
       <details>
         <summary>Request sent</summary>
-        <pre className="code-block">{JSON.stringify(run.request, null, 2)}</pre>
+        <CodeBlock code={JSON.stringify(run.request, null, 2)} language="json" label={null} />
       </details>
     </div>
   )
