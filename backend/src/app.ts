@@ -40,7 +40,7 @@ import { USER } from './services/events'
 import { addResource, archiveResource, createGoal, linkGoal, listGoals, unlinkGoal, updateGoal } from './services/goals'
 import { createLessonRequest, getLessonRequest } from './services/lessonRequests'
 import { getLessonView, requireLesson, restoreVersion } from './services/lessons'
-import { listMessages } from './services/coauthor'
+import { listConversations } from './services/coauthor'
 import { createLink, removeLink } from './services/links'
 import { getAreaDetail, getAreaGraph, getHome } from './services/map'
 import { rankNextUp } from './services/nextUp'
@@ -241,11 +241,11 @@ export function createApp(db: Db, options: { aiAvailable?: () => boolean } = {})
     restoreVersion(db, c.req.param('id'), c.req.param('versionId'))
     return c.json(getLessonView(db, c.req.param('id')))
   })
-  app.get('/lessons/:id/thread', (c) => {
+  app.get('/lessons/:id/conversations', (c) => {
     requireLesson(db, c.req.param('id'))
-    return c.json(listMessages(db, c.req.param('id')))
+    return c.json(listConversations(db, c.req.param('id')))
   })
-  app.post('/lessons/:id/thread', async (c) => {
+  app.post('/lessons/:id/conversations', async (c) => {
     requireAi()
     return c.json(await sendLessonMessage(db, c.req.param('id'), await body(c, LessonMessageInput)))
   })

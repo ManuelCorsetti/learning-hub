@@ -334,8 +334,13 @@ This needs both earlier phases: lessons to edit and attempts to learn from.
 
 ## As built
 
-- **Notes and co-author are one panel.** On a lesson, **Notes & edits** opens a
-  thread (one per lesson). **Note** on any block starts a note about that block.
+- **Notes and co-author are one panel.** On a lesson, **Notes & edits** lists
+  the lesson's conversations, newest first and folded except the one in view.
+  Each note starts a conversation; **Reply** follows up in it, and Claude sees
+  only that conversation (plus the changes of its pending edit). **Note** on
+  any block starts a note about that block; selecting text and choosing **Edit
+  this** starts one about that passage (`chat_messages.quote`), with one-click
+  requests such as "Extend this".
   Claude (`lesson_patch` task, `prompts/lesson_editor.txt`) replies, and when the
   note asks for a change it returns the edited lesson as a block list, with
   `keep` for unchanged blocks. The server turns that into block operations

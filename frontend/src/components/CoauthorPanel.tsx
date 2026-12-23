@@ -1,7 +1,8 @@
-// Notes & edits: write a note about the lesson or one block; Claude replies and may suggest an
-// edit, shown as a diff. Accepting saves a new version. Also the version history, with restore.
-import { useEffect, useState, type FormEvent } from 'react'
-import type { ChatMessageView, LessonPatchView, LessonView, PatchChange } from '../../../shared/api'
+// Notes & edits: write a note about the lesson, one block or a selected passage; Claude replies and
+// may suggest an edit, shown as a diff. Accepting saves a new version. Each note is a conversation
+// of its own, folded once it is not the one in view. Also the version history, with restore.
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import type { ConversationView, LessonPatchView, LessonView, PatchChange } from '../../../shared/api'
 import type { Block } from '../../../shared/lessons'
 import { api, useAction, useApi } from '../api'
 import { BlockPreview, blockKind } from './lesson/BlockPreview'
@@ -14,7 +15,9 @@ export function CoauthorPanel({
   lesson,
   blockId,
   draft,
+  quote,
   setBlockId,
+  clearQuote,
   aiAvailable,
   onClose,
 }: {
@@ -22,11 +25,14 @@ export function CoauthorPanel({
   blockId: string | null
   /** Text to start the note with, e.g. from Discuss on a question. */
   draft?: string
+  /** The passage the person selected before choosing Edit this. */
+  quote?: string
   setBlockId: (id: string | null) => void
+  clearQuote: () => void
   aiAvailable: boolean
   onClose: () => void
 }) {
-  const { data: messages, error } = useApi<ChatMessageView[]>(`/lessons/${lesson.id}/thread`)
+  const { data: conversations, error } = useApi<ConversationView[]>(`/lessons/${lesson.id}/conversations`)
   const [tab, setTab] = useState<'notes' | 'history'>('notes')
 
   useEffect(() => {
@@ -35,8 +41,8 @@ export function CoauthorPanel({
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
   useEffect(() => {
-    if (blockId) setTab('notes')
-  }, [blockId])
+    if (blockId || quote) setTab('notes')
+  }, [blockId, quote])
 
   return (
     <aside className="panel coauthor" aria-label="Notes and edits">
@@ -55,7 +61,16 @@ export function CoauthorPanel({
       </div>
       {error && <p className="error">{error}</p>}
       {tab === 'notes' ? (
-        <Notes lesson={lesson} messages={messages ?? []} blockId={blockId} draft={draft} setBlockId={setBlockId} aiAvailable={aiAvailable} />
+        <Notes
+          lesson={lesson}
+          conversations={conversations ?? []}
+          blockId={blockId}
+          draft={draft}
+          quote={quote}
+          setBlockId={setBlockId}
+          clearQuote={clearQuote}
+          aiAvailable={aiAvailable}
+        />
       ) : (
         <History lesson={lesson} />
       )}
@@ -63,59 +78,69 @@ export function CoauthorPanel({
   )
 }
 
+/** One-click requests for a selected passage. */
+const EDIT_STARTERS = ['Extend this', 'Explain this more simply', 'Add a concrete example', 'Add a question on this']
+
+const EDIT_LABELS: Record<LessonPatchView['status'], string> = {
+  pending: 'edit to review',
+  accepted: 'accepted',
+  rejected: 'rejected',
+  superseded: 'replaced',
+  failed: 'failed',
+}
+
 function Notes({
   lesson,
-  messages,
+  conversations,
   blockId,
   draft,
+  quote,
   setBlockId,
+  clearQuote,
   aiAvailable,
 }: {
   lesson: LessonView
-  messages: ChatMessageView[]
+  conversations: ConversationView[]
   blockId: string | null
   draft?: string
+  quote?: string
   setBlockId: (id: string | null) => void
+  clearQuote: () => void
   aiAvailable: boolean
 }) {
   const [text, setText] = useState(draft ?? '')
+  // undefined: the newest conversation is open; null: all folded.
+  const [openId, setOpenId] = useState<string | null | undefined>(undefined)
   const { busy, error, run } = useAction()
+  const input = useRef<HTMLTextAreaElement>(null)
   useEffect(() => {
     if (draft) setText(draft)
   }, [draft, blockId])
+  useEffect(() => {
+    if (draft || quote || blockId) input.current?.focus()
+  }, [draft, quote, blockId])
   const byId = new Map(lesson.blocks.map((b) => [b.id, b]))
-  const send = async (e: FormEvent) => {
-    e.preventDefault()
-    if (await run(() => api.post(`/lessons/${lesson.id}/thread`, { message: text, block_id: blockId }))) {
+  const send = async (message: string) => {
+    if (!message.trim() || busy) return
+    if (await run(() => api.post(`/lessons/${lesson.id}/conversations`, { message, block_id: blockId, quote: quote ?? null }))) {
       setText('')
       setBlockId(null)
+      setOpenId(undefined)
     }
   }
+  const submit = (e: FormEvent) => {
+    e.preventDefault()
+    void send(text)
+  }
+  const open = openId === undefined ? conversations[0]?.id : openId
   return (
     <div className="stack">
       <p className="small muted">
-        Write a note about the lesson, or use <b>Note</b> on any block. Claude replies and may suggest an edit; nothing
-        changes until you accept it. Your notes also shape future lessons on this topic.
+        Write a note about the lesson, use <b>Note</b> on any block, or select text and choose <b>Edit this</b>. Each note
+        is its own conversation. Claude replies and may suggest an edit; nothing changes until you accept it. Your notes
+        also shape future lessons on this topic.
       </p>
-      {messages.map((m) =>
-        m.role === 'user' ? (
-          <div key={m.id} className="chat-msg user">
-            {m.block_id && <span className="card-label">On {blockLabel(byId.get(m.block_id))}</span>}
-            {m.content}
-          </div>
-        ) : (
-          <div key={m.id} className="chat-msg assistant">
-            <Markdown text={m.content} />
-            {m.patch && <PatchCard patch={m.patch} />}
-          </div>
-        ),
-      )}
-      {busy && (
-        <p className="working">
-          <span className="spinner" /> Claude is reading the lesson and drafting a reply.
-        </p>
-      )}
-      <form className="stack" onSubmit={send}>
+      <form className="stack note-form" onSubmit={submit}>
         {blockId && (
           <span className="chip">
             About: {blockLabel(byId.get(blockId))}
@@ -124,16 +149,40 @@ function Notes({
             </button>
           </span>
         )}
+        {quote && (
+          <>
+            <div className="ask-quote-row">
+              <blockquote className="ask-quote">{quote}</blockquote>
+              <button type="button" className="icon-btn" onClick={clearQuote} aria-label="Remove the selected text">
+                ×
+              </button>
+            </div>
+            {aiAvailable && (
+              <div className="chip-row">
+                {EDIT_STARTERS.map((s) => (
+                  <button key={s} type="button" className="chip ask-chip" disabled={busy} onClick={() => send(s)}>
+                    {s}
+                  </button>
+                ))}
+              </div>
+            )}
+          </>
+        )}
         <textarea
+          ref={input}
           rows={3}
-          autoFocus={Boolean(draft)}
           value={text}
           disabled={busy || !aiAvailable}
           onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) submit(e)
+          }}
           placeholder={
-            aiAvailable
-              ? 'e.g. "Too abstract, use a BigQuery MERGE example" or "Add a trick question about late events"'
-              : 'Set ANTHROPIC_API_KEY to co-author lessons with Claude'
+            !aiAvailable
+              ? 'Set ANTHROPIC_API_KEY to co-author lessons with Claude'
+              : quote
+                ? 'What should change here? e.g. "Extend this with a dbt example"'
+                : 'e.g. "Too abstract, use a BigQuery MERGE example" or "Add a trick question about late events"'
           }
         />
         <div>
@@ -141,8 +190,110 @@ function Notes({
             Send note
           </button>
         </div>
+        {busy && (
+          <p className="working">
+            <span className="spinner" /> Claude is reading the lesson and drafting a reply.
+          </p>
+        )}
         {error && <p className="error">{error}</p>}
       </form>
+      {conversations.length > 0 && (
+        <div className="conversations">
+          {conversations.map((c) => (
+            <Conversation
+              key={c.id}
+              lesson={lesson}
+              conversation={c}
+              open={c.id === open}
+              onToggle={() => setOpenId(c.id === open ? null : c.id)}
+              aiAvailable={aiAvailable}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function Conversation({
+  lesson,
+  conversation,
+  open,
+  onToggle,
+  aiAvailable,
+}: {
+  lesson: LessonView
+  conversation: ConversationView
+  open: boolean
+  onToggle: () => void
+  aiAvailable: boolean
+}) {
+  const [text, setText] = useState('')
+  const { busy, error, run } = useAction()
+  const byId = new Map(lesson.blocks.map((b) => [b.id, b]))
+  const { messages } = conversation
+  const first = messages[0]
+  const edit = messages.findLast((m) => m.patch)?.patch
+  const followUps = messages.filter((m) => m.role === 'user').length - 1
+  const reply = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!text.trim() || busy) return
+    if (await run(() => api.post(`/lessons/${lesson.id}/conversations`, { message: text, conversation_id: conversation.id }))) setText('')
+  }
+  return (
+    <div className={`conversation ${open ? 'open' : ''}`}>
+      <button className="conversation-head" onClick={onToggle} aria-expanded={open}>
+        <span className="conversation-meta">
+          <span>
+            {formatDateTime(conversation.created_at)}
+            {first.block_id && ` · ${blockLabel(byId.get(first.block_id))}`}
+            {followUps > 0 && ` · ${followUps} follow-up${followUps === 1 ? '' : 's'}`}
+          </span>
+          <span className={`tag ${edit?.status ?? 'none'}`}>{edit ? EDIT_LABELS[edit.status] : 'no edit'}</span>
+        </span>
+        <span className="conversation-title">{first.quote ? `“${first.quote}” · ${first.content}` : first.content}</span>
+      </button>
+      {open && (
+        <div className="stack conversation-body">
+          {messages.map((m) =>
+            m.role === 'user' ? (
+              <div key={m.id} className="chat-msg user">
+                {m.block_id && <span className="card-label">On {blockLabel(byId.get(m.block_id))}</span>}
+                {m.quote && <blockquote className="ask-quote">{m.quote}</blockquote>}
+                {m.content}
+              </div>
+            ) : (
+              <div key={m.id} className="chat-msg assistant">
+                <Markdown text={m.content} />
+                {m.patch && <PatchCard patch={m.patch} />}
+              </div>
+            ),
+          )}
+          {busy && (
+            <p className="working">
+              <span className="spinner" /> Claude is reading the lesson and drafting a reply.
+            </p>
+          )}
+          {aiAvailable && (
+            <form className="row reply-form" onSubmit={reply}>
+              <textarea
+                rows={1}
+                value={text}
+                disabled={busy}
+                onChange={(e) => setText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) reply(e)
+                }}
+                placeholder='Follow up, e.g. "shorter" or "use a dbt example instead"'
+              />
+              <button className="btn small" disabled={busy || !text.trim()}>
+                Reply
+              </button>
+            </form>
+          )}
+          {error && <p className="error">{error}</p>}
+        </div>
+      )}
     </div>
   )
 }
@@ -192,7 +343,7 @@ function PatchCard({ patch }: { patch: LessonPatchView }) {
         </div>
       ))}
       {pending && patch.stale && (
-        <p className="notice">The lesson has changed since this was suggested. Send the note again for a fresh edit.</p>
+        <p className="notice">The lesson has changed since this was suggested. Reply below for a fresh edit.</p>
       )}
       {pending && !patch.stale && (
         <div className="row">

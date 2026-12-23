@@ -1,6 +1,6 @@
 // Browser smoke test: serves the built UI and the API on a throwaway database, opens the main
-// pages in headless Chromium, answers one question (which then folds until due) and checks that
-// a Mermaid diagram draws.
+// pages in headless Chromium, answers one question (which then folds until due), checks that a
+// Mermaid diagram draws, and opens Notes & edits from its button and from a text selection.
 // Fails on page errors, console errors and API 5xx responses. AI is switched off in code,
 // so no Claude call is made even when a key is configured. Run `npm run build` first.
 // SMOKE_BROWSER_CHANNEL=msedge (or chrome) uses an installed browser instead of Playwright's.
@@ -19,6 +19,7 @@ import { config, ROOT } from '../src/config'
 import { get, openDb } from '../src/db/connection'
 import { seedIfEmpty } from '../src/db/seed'
 import { importSeedArticles } from '../src/services/articles'
+import { addMessage, startConversation } from '../src/services/coauthor'
 import { USER } from '../src/services/events'
 import { createLesson } from '../src/services/lessons'
 import { createLink } from '../src/services/links'
@@ -54,6 +55,11 @@ const blocks: Block[] = [
   { type: 'project_prompt', id: 'project', description: 'Sketch your own setup.', success_criteria: ['Drawn'] },
 ]
 const { lessonId } = createLesson(db, { topicId: topic.id, title: 'Smoke test lesson', origin: 'user', createdBy: 'user', blocks })
+for (const [note, reply] of [['Older note about servers', 'Older reply'], ['Newer note about clients', 'Newer reply']]) {
+  const conversation = startConversation(db, lessonId)
+  addMessage(db, conversation, { role: 'user', content: note, block_id: 'roles' })
+  addMessage(db, conversation, { role: 'assistant', content: reply })
+}
 // A prerequisite chain wide enough that the graph has to zoom out, so fitView padding shows.
 const chain = Array.from({ length: 6 }, (_, i) => createTopic(db, USER, { title: `Graph step ${i + 1}`, area_id: topic.area_id }))
 chain.slice(1).forEach((t, i) => createLink(db, { from_topic_id: chain[i].id, to_topic_id: t.id, link_type: 'prerequisite_of' }))
@@ -131,6 +137,37 @@ await visit('answered question folds until due', `#/lessons/${lessonId}`, async 
   await p.getByRole('button', { name: 'Hide' }).click()
   await folded.waitFor()
 })
+await visit('lesson progress by part', `#/lessons/${lessonId}`, async (p) => {
+  await p.locator('.toc button.done', { hasText: 'Hosts, clients and servers' }).waitFor()
+  await p.locator('.toc button.next', { hasText: 'Project' }).waitFor()
+  await p.locator('.section-number .section-done').waitFor()
+  await p.locator('.lesson-progress', { hasText: '1 of 2 parts done' }).waitFor()
+  await p.getByRole('button', { name: /Continue with the project/ }).click()
+})
+await visit('notes & edits, one conversation per note', `#/lessons/${lessonId}`, async (p) => {
+  await p.getByRole('button', { name: /Notes & edits/ }).click()
+  const conversations = p.locator('.conversation')
+  await conversations.nth(1).waitFor()
+  // Newest first, and only it is open.
+  await conversations.first().getByText('Newer reply').waitFor()
+  if (await conversations.nth(1).getByText('Older reply').count()) throw new Error('an older conversation should start folded')
+  await conversations.nth(1).locator('.conversation-head').click()
+  await conversations.nth(1).getByText('Older reply').waitFor()
+  if (await conversations.first().getByText('Newer reply').count()) throw new Error('opening one conversation should fold the other')
+})
+// The page is told AI is on so the selection buttons show; the server still has it off, so nothing reaches Claude.
+await page.route('**/api/home', async (route) => {
+  const response = await route.fetch()
+  await route.fulfill({ response, json: { ...(await response.json()), aiAvailable: true } })
+})
+await visit('edit a selected passage', `#/lessons/${lessonId}`, async (p) => {
+  await p.reload()
+  await p.locator('[data-block-id="roles"] .md p').first().selectText()
+  await p.getByRole('button', { name: /Edit this/ }).click()
+  await p.locator('.note-form .ask-quote', { hasText: 'One host runs one client per server.' }).waitFor()
+  await p.getByRole('button', { name: 'Extend this' }).waitFor()
+})
+await page.unroute('**/api/home')
 await visit('practice', '#/practice', heading(/Reviews/))
 await visit('review', '#/review', (p) => p.locator('h1').first().waitFor())
 await visit('goals', '#/goals', (p) => p.locator('h1').first().waitFor())

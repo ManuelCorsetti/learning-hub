@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod'
 import { describe, expect, it } from 'vitest'
 import type { Block } from '../../shared/lessons'
@@ -5,7 +6,7 @@ import { editToOps, EditorOutput, parseEditedBlocks } from '../src/ai/lessonEdit
 import { createApp } from '../src/app'
 import { all, get, openDb, type Db } from '../src/db/connection'
 import { newId } from '../src/lib'
-import { addMessage, listMessages, supersedeLessonPatches, topicNotes } from '../src/services/coauthor'
+import { addMessage, listConversations, startConversation, supersedeLessonPatches, topicNotes } from '../src/services/coauthor'
 import { USER } from '../src/services/events'
 import { applyPatch, describePatch, patchProblems } from '../src/services/lessonPatch'
 import { createLesson, getLessonView, latestVersion, restoreVersion } from '../src/services/lessons'
@@ -131,33 +132,58 @@ describe('lesson patches', () => {
     expect(() => restoreVersion(db, lessonId, latestVersion(db, lessonId).id)).toThrow(/already the current/)
   })
 
-  it('keeps the thread, shows each suggested edit and supersedes older ones', async () => {
+  it('keeps each note as a conversation, shows each suggested edit and supersedes older ones', async () => {
     const db = openDb(':memory:')
     const { topicId, lessonId, versionId } = setup(db)
-    addMessage(db, lessonId, { role: 'user', content: 'Use a BigQuery example', block_id: 'c1' })
+    const first = startConversation(db, lessonId)
+    addMessage(db, first, { role: 'user', content: 'Use a BigQuery example', quote: 'a CDC feed', block_id: 'c1' })
     createProposals(db, fakeRun(db), [
       { id: 'p1', kind: 'lesson_patch', payload: { lesson_id: lessonId, base_version_id: versionId, change_note: 'BQ example', ops: [{ op: 'remove', block_id: 'q2' }] }, rationale: null },
     ])
-    addMessage(db, lessonId, { role: 'assistant', content: 'Done', proposal_id: 'p1' })
+    addMessage(db, first, { role: 'assistant', content: 'Done', proposal_id: 'p1' })
+    const second = startConversation(db, lessonId)
+    addMessage(db, second, { role: 'user', content: 'Harder questions' })
     createProposals(db, fakeRun(db), [
       { id: 'p2', kind: 'lesson_patch', payload: { lesson_id: lessonId, base_version_id: versionId, change_note: 'Other', ops: [{ op: 'remove', block_id: 'q1' }] }, rationale: null },
     ])
     expect(supersedeLessonPatches(db, lessonId, 'p2')).toBe(1)
-    const thread = listMessages(db, lessonId)
-    expect(thread.map((m) => m.role)).toEqual(['user', 'assistant'])
-    expect(thread[1].patch).toMatchObject({ status: 'superseded', base_version_no: 1, stale: false, changes: [{ kind: 'removed', schedule: 'retired' }] })
-    expect(topicNotes(db, topicId)).toEqual([{ lesson: 'CDC basics', note: 'Use a BigQuery example' }])
+    const conversations = listConversations(db, lessonId)
+    expect(conversations.map((c) => c.id)).toEqual([second, first]) // newest first
+    expect(conversations[1].messages.map((m) => [m.role, m.quote])).toEqual([['user', 'a CDC feed'], ['assistant', null]])
+    expect(conversations[1].messages[1].patch).toMatchObject({ status: 'superseded', base_version_no: 1, stale: false, changes: [{ kind: 'removed', schedule: 'retired' }] })
+    expect(topicNotes(db, topicId).map((n) => n.note).sort()).toEqual(['Harder questions', 'Use a BigQuery example'])
     rejectProposal(db, 'p2')
     expect(all(db, "SELECT 1 FROM lesson_versions WHERE lesson_id = ?", lessonId)).toHaveLength(1)
 
     const app = createApp(db, { aiAvailable: () => false })
-    expect((await app.request(`/api/lessons/${lessonId}/thread`)).status).toBe(200)
-    const send = await app.request(`/api/lessons/${lessonId}/thread`, {
+    expect((await app.request(`/api/lessons/${lessonId}/conversations`)).status).toBe(200)
+    const send = await app.request(`/api/lessons/${lessonId}/conversations`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ message: 'harder please' }),
     })
     expect(send.status).toBe(503)
+  })
+
+  it('splits the old one thread per lesson into a conversation per note (migration 0006)', () => {
+    const db = openDb(':memory:')
+    const { lessonId } = setup(db)
+    const insert = db.prepare('INSERT INTO chat_messages (id, thread_id, role, content, created_at) VALUES (?, ?, ?, ?, ?)')
+    db.prepare("INSERT INTO chat_threads (id, lesson_id, created_at) VALUES ('old', ?, '2026-01-01T00:00:00.000Z')").run(lessonId)
+    insert.run('m1', 'old', 'user', 'First note', '2026-01-01T10:00:00.000Z')
+    insert.run('m2', 'old', 'assistant', 'First reply', '2026-01-01T10:00:30.000Z')
+    insert.run('m3', 'old', 'user', 'Note without a reply', '2026-01-02T10:00:00.000Z')
+    insert.run('m4', 'old', 'user', 'Third note', '2026-01-03T10:00:00.000Z')
+    insert.run('m5', 'old', 'assistant', 'Third reply', '2026-01-03T10:00:30.000Z')
+    // The column already exists here, so run the rest of the migration.
+    const sql = readFileSync(new URL('../src/db/migrations/0006_note_conversations.sql', import.meta.url), 'utf8')
+    db.exec(sql.replace(/ALTER TABLE[^;]*;/, ''))
+    expect(listConversations(db, lessonId).map((c) => c.messages.map((m) => m.content))).toEqual([
+      ['Third note', 'Third reply'],
+      ['Note without a reply'],
+      ['First note', 'First reply'],
+    ])
+    expect(get<{ archived_at: string | null }>(db, "SELECT archived_at FROM chat_threads WHERE id = 'old'")!.archived_at).toBeTruthy()
   })
 
   it('keeps the output grammar tiny and validates the edited blocks itself', () => {

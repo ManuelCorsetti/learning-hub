@@ -1,13 +1,13 @@
-// Co-author: a note about a lesson (or one block) → a reply and, when the note asks for a
-// change, a lesson_patch proposal. Nothing changes until the person accepts it.
+// Co-author: a note about a lesson (or one block, or a selected passage) → a reply and, when the
+// note asks for a change, a lesson_patch proposal. Nothing changes until the person accepts it.
 import { randomBytes } from 'node:crypto'
 import { z } from 'zod'
-import type { ChatMessageView } from '../../../shared/api'
+import type { ConversationView } from '../../../shared/api'
 import { EditedBlock, type Block } from '../../../shared/lessons'
 import type { LessonPatchOp } from '../../../shared/proposals'
 import { all, type Db } from '../db/connection'
 import { AppError, newId } from '../lib'
-import { addMessage, listMessages, supersedeLessonPatches } from '../services/coauthor'
+import { addMessage, conversationMessages, listConversations, requireConversation, startConversation, supersedeLessonPatches } from '../services/coauthor'
 import { applyPatch, patchProblems } from '../services/lessonPatch'
 import { latestVersion, requireLesson, versionBlocks } from '../services/lessons'
 import { createProposals } from '../services/proposals'
@@ -126,19 +126,36 @@ function blockAnswers(db: Db, lessonId: string, blockId: string) {
   }))
 }
 
+/** A note starts a new conversation; with conversation_id it is a follow-up in that one. */
 export async function sendLessonMessage(
   db: Db,
   lessonId: string,
-  input: { message: string; block_id?: string | null },
-): Promise<ChatMessageView[]> {
+  input: { message: string; block_id?: string | null; quote?: string | null; conversation_id?: string | null },
+): Promise<ConversationView[]> {
   const lesson = requireLesson(db, lessonId)
   if (lesson.archived_at) throw new AppError('This lesson is archived', 409)
   const version = latestVersion(db, lessonId)
   const blocks = versionBlocks(version)
   if (input.block_id && !blocks.some((b) => b.id === input.block_id)) throw new AppError('That block is not in the current version')
-  const history = listMessages(db, lessonId)
+  if (input.conversation_id) requireConversation(db, lessonId, input.conversation_id)
+  const earlier = input.conversation_id ? conversationMessages(db, input.conversation_id) : []
+  const history = earlier
     .slice(-20)
-    .map((m) => ({ role: m.role, content: m.content, block_id: m.block_id, edit: m.patch && { change_note: m.patch.change_note, status: m.patch.status } }))
+    .map((m) => ({
+      role: m.role,
+      content: m.content,
+      selected_text: m.quote,
+      block_id: m.block_id,
+      edit: m.patch && {
+        change_note: m.patch.change_note,
+        status: m.patch.status,
+        // A follow-up usually revises a pending edit, so Claude sees what that edit changed.
+        ...(m.patch.status === 'pending' && { changes: m.patch.changes.map(({ kind, where, after }) => ({ kind, where, block: after })) }),
+      },
+    }))
+  // A follow-up is about the block the conversation started on, while that block is still in the lesson.
+  const started = earlier.find((m) => m.role === 'user')?.block_id
+  const blockId = input.block_id ?? (started && blocks.some((b) => b.id === started) ? started : null)
   const requireProject = lesson.origin !== 'placement'
   let n = 0
   const { runId, result } = await callStructured(db, {
@@ -149,9 +166,9 @@ export async function sendLessonMessage(
       ...topicContext(db, lesson.topic_id),
       lesson: { title: lesson.title, origin: lesson.origin, version: version.version_no, blocks },
       question_stats: questionStats(db, lessonId),
-      ...(input.block_id && { my_recent_answers_to_that_block: blockAnswers(db, lessonId, input.block_id) }),
+      ...(blockId && { my_recent_answers_to_that_block: blockAnswers(db, lessonId, blockId) }),
       conversation: history,
-      note: { message: input.message, about_block_id: input.block_id ?? null },
+      note: { message: input.message, about_block_id: blockId, selected_text: input.quote || null },
     },
     check: (out) => {
       const edited = parseEditedBlocks(out.blocks_json)
@@ -167,7 +184,8 @@ export async function sendLessonMessage(
   })
 
   // The note is saved with the reply, so a failed call leaves no orphan note; the panel keeps the text to resend.
-  addMessage(db, lessonId, { role: 'user', content: input.message, block_id: input.block_id })
+  const conversationId = input.conversation_id ?? startConversation(db, lessonId)
+  addMessage(db, conversationId, { role: 'user', content: input.message, quote: input.quote || null, block_id: input.block_id })
   let proposalId: string | null = null
   // "[]" means "no change", not "delete every block".
   const edited = parseEditedBlocks(result.blocks_json).blocks
@@ -189,6 +207,6 @@ export async function sendLessonMessage(
     ])
     supersedeLessonPatches(db, lessonId, proposalId)
   }
-  addMessage(db, lessonId, { role: 'assistant', content: result.reply, proposal_id: proposalId, ai_run_id: runId })
-  return listMessages(db, lessonId)
+  addMessage(db, conversationId, { role: 'assistant', content: result.reply, proposal_id: proposalId, ai_run_id: runId })
+  return listConversations(db, lessonId)
 }

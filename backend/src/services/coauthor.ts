@@ -1,7 +1,7 @@
-// Co-authoring: one thread of notes and replies per lesson. Claude's suggested edits are
-// lesson_patch proposals, so nothing changes until you accept one.
+// Co-authoring: each note on a lesson starts a conversation, and follow-ups continue it. Claude's
+// suggested edits are lesson_patch proposals, so nothing changes until you accept one.
 import type { ChatRole } from '../../../shared/domain'
-import type { ChatMessageView, LessonPatchView } from '../../../shared/api'
+import type { ChatMessageView, ConversationView, LessonPatchView } from '../../../shared/api'
 import type { ProposalPayload } from '../../../shared/proposals'
 import { all, get, run, type Db } from '../db/connection'
 import { newId, notFound, nowIso } from '../lib'
@@ -13,53 +13,45 @@ interface MessageRow {
   thread_id: string
   role: ChatRole
   content: string
+  quote: string | null
   block_id: string | null
   proposal_id: string | null
   ai_run_id: string | null
   created_at: string
 }
 
-export function threadFor(db: Db, lessonId: string): string {
-  const existing = get<{ id: string }>(
-    db,
-    'SELECT id FROM chat_threads WHERE lesson_id = ? AND archived_at IS NULL ORDER BY created_at LIMIT 1',
-    lessonId,
-  )
-  if (existing) return existing.id
+export function startConversation(db: Db, lessonId: string): string {
   const id = newId()
   run(db, 'INSERT INTO chat_threads (id, lesson_id, created_at) VALUES (?, ?, ?)', id, lessonId, nowIso())
   return id
 }
 
+export function requireConversation(db: Db, lessonId: string, conversationId: string): void {
+  const row = get(db, 'SELECT 1 FROM chat_threads WHERE id = ? AND lesson_id = ? AND archived_at IS NULL', conversationId, lessonId)
+  if (!row) throw notFound('Conversation')
+}
+
 export function addMessage(
   db: Db,
-  lessonId: string,
-  message: { role: ChatRole; content: string; block_id?: string | null; proposal_id?: string | null; ai_run_id?: string | null },
+  conversationId: string,
+  message: { role: ChatRole; content: string; quote?: string | null; block_id?: string | null; proposal_id?: string | null; ai_run_id?: string | null },
 ): string {
   const id = newId()
   run(
     db,
-    `INSERT INTO chat_messages (id, thread_id, role, content, block_id, proposal_id, ai_run_id, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO chat_messages (id, thread_id, role, content, quote, block_id, proposal_id, ai_run_id, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     id,
-    threadFor(db, lessonId),
+    conversationId,
     message.role,
     message.content,
+    message.quote ?? null,
     message.block_id ?? null,
     message.proposal_id ?? null,
     message.ai_run_id ?? null,
     nowIso(),
   )
   return id
-}
-
-function messageRows(db: Db, lessonId: string): MessageRow[] {
-  return all<MessageRow>(
-    db,
-    `SELECT m.* FROM chat_messages m JOIN chat_threads t ON t.id = m.thread_id
-     WHERE t.lesson_id = ? ORDER BY m.created_at, m.id`,
-    lessonId,
-  )
 }
 
 export function lessonPatchView(db: Db, proposalId: string): LessonPatchView {
@@ -82,15 +74,35 @@ export function lessonPatchView(db: Db, proposalId: string): LessonPatchView {
   }
 }
 
-export function listMessages(db: Db, lessonId: string): ChatMessageView[] {
-  return messageRows(db, lessonId).map((m) => ({
-    id: m.id,
-    role: m.role,
-    content: m.content,
-    block_id: m.block_id,
-    created_at: m.created_at,
-    patch: m.proposal_id ? lessonPatchView(db, m.proposal_id) : null,
-  }))
+const toView = (db: Db, m: MessageRow): ChatMessageView => ({
+  id: m.id,
+  role: m.role,
+  content: m.content,
+  quote: m.quote,
+  block_id: m.block_id,
+  created_at: m.created_at,
+  patch: m.proposal_id ? lessonPatchView(db, m.proposal_id) : null,
+})
+
+export function conversationMessages(db: Db, conversationId: string): ChatMessageView[] {
+  return all<MessageRow>(db, 'SELECT * FROM chat_messages WHERE thread_id = ? ORDER BY created_at, id', conversationId).map((m) => toView(db, m))
+}
+
+/** The lesson's conversations, newest first. */
+export function listConversations(db: Db, lessonId: string): ConversationView[] {
+  const rows = all<MessageRow & { started_at: string }>(
+    db,
+    `SELECT m.*, t.created_at AS started_at FROM chat_messages m JOIN chat_threads t ON t.id = m.thread_id
+     WHERE t.lesson_id = ? AND t.archived_at IS NULL
+     ORDER BY t.created_at DESC, t.id DESC, m.created_at, m.id`,
+    lessonId,
+  )
+  const conversations: ConversationView[] = []
+  for (const m of rows) {
+    if (conversations.at(-1)?.id !== m.thread_id) conversations.push({ id: m.thread_id, created_at: m.started_at, messages: [] })
+    conversations.at(-1)!.messages.push(toView(db, m))
+  }
+  return conversations
 }
 
 /** An older suggested edit for the same lesson is replaced by the newest one. */
