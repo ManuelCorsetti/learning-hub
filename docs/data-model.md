@@ -350,6 +350,7 @@ erDiagram
     id thread_id FK
     enum role
     text content
+    text quote
     id proposal_id FK
     id ai_run_id FK
     instant created_at
@@ -399,7 +400,7 @@ erDiagram
 | `review_item_state` | 2 | **Derived cache.** Rebuild it by replaying attempts in time order through the scheduler named in `scheduler_version`. | `state`: `new` · `learning` · `review` · `relearning` |
 | `settings` | 2.5 | Key/value app settings: `model` (the Claude model id) and `profile` (the learner profile sent with every Claude call). | – |
 | `lesson_requests` | 2.5 | The Build lesson conversation: level, brief, planner turns and the latest plan. `lesson_id` is set once built. A working record, so `messages_json` grows while `status = open`. | `level`: `fundamentals` · `applied` · `advanced`. `status`: `open` · `built` · `abandoned` |
-| `chat_threads`, `chat_messages` | 3 | Co-author notes, one thread per lesson. A user message may be about one block (`block_id`). An assistant message may carry a `lesson_patch` proposal. User messages are also sent with future lessons for the topic. | `role`: `user` · `assistant` |
+| `chat_threads`, `chat_messages` | 3 | Co-author notes. Each note starts a thread (a conversation); follow-ups continue it. A user message may be about one block (`block_id`) and quote the passage it is about (`quote`). An assistant message may carry a `lesson_patch` proposal. User messages are also sent with future lessons for the topic. | `role`: `user` · `assistant` |
 | `scheduler_params` | 3 | Fitted FSRS weights; at most one active per scheduler. Activating or deactivating a row replays every attempt. `params_json` holds `{ method, w, pairs }`. | – |
 
 ### Business rules
@@ -777,6 +778,7 @@ CREATE TABLE chat_messages (
   created_at   TEXT NOT NULL
 );
 CREATE INDEX ix_chat_messages_thread ON chat_messages (thread_id, created_at);
+-- 0006: ALTER TABLE chat_messages ADD COLUMN quote TEXT;  (the passage a note is about)
 
 CREATE TABLE scheduler_params (
   id                   TEXT PRIMARY KEY,

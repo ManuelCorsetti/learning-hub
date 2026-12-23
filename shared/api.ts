@@ -119,9 +119,13 @@ export const StartLessonRequestInput = z.object({
   level: z.enum(LESSON_LEVELS).nullable().optional(),
   brief: z.string().trim().max(4000).nullable().optional(),
 })
+/** A note on a lesson. Without conversation_id it starts a new conversation. */
 export const LessonMessageInput = z.object({
   message: z.string().trim().min(1).max(4000),
   block_id: z.string().nullable().optional(),
+  /** The passage the person selected, when the note is about it. */
+  quote: z.string().trim().max(4000).nullable().optional(),
+  conversation_id: z.string().nullable().optional(),
 })
 
 /** A question about text the person selected anywhere in the app, with the page it came from. */
@@ -479,10 +483,19 @@ export interface ChatMessageView {
   id: string
   role: ChatRole
   content: string
+  /** The passage a note quotes. */
+  quote: string | null
   block_id: string | null
   created_at: string
   /** The edit Claude suggested with this reply, if any. */
   patch: LessonPatchView | null
+}
+
+/** One note on a lesson, with Claude's replies and any follow-ups. */
+export interface ConversationView {
+  id: string
+  created_at: string
+  messages: ChatMessageView[]
 }
 
 export interface OptimiseSignals {

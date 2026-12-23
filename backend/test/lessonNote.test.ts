@@ -45,9 +45,41 @@ describe('a note on a lesson', () => {
 
   it('makes no proposal when Claude returns an empty block list', async () => {
     claudeReplies(db, { reply: 'It was marked on meaning.', change_note: '', blocks_json: '[]' })
-    const thread = await sendLessonMessage(db, lessonId, { message: 'why?', block_id: 'q1' })
+    const [conversation] = await sendLessonMessage(db, lessonId, { message: 'why?', block_id: 'q1' })
     expect(proposals()).toEqual([])
-    expect(thread.map((m) => m.role)).toEqual(['user', 'assistant'])
+    expect(conversation.messages.map((m) => m.role)).toEqual(['user', 'assistant'])
+  })
+
+  it('starts a conversation per note, and a follow-up sees only its own conversation', async () => {
+    const edited = [{ ...blocks[0], body_markdown: 'Longer text' }, { type: 'keep', id: 'q1' }, { type: 'keep', id: 'p1' }]
+    claudeReplies(db, { reply: 'Extended it.', change_note: 'Extend config', blocks_json: JSON.stringify(edited) })
+    const [first] = await sendLessonMessage(db, lessonId, { message: 'Extend this', quote: 'Text', block_id: 'c1' })
+    expect(callStructured.mock.calls[0][1].input).toMatchObject({ conversation: [], note: { message: 'Extend this', about_block_id: 'c1', selected_text: 'Text' } })
+    expect(first.messages[0]).toMatchObject({ role: 'user', quote: 'Text', block_id: 'c1' })
+
+    claudeReplies(db, { reply: 'Here is why.', change_note: '', blocks_json: '[]' })
+    const afterSecond = await sendLessonMessage(db, lessonId, { message: 'Unrelated question' })
+    expect(afterSecond.map((c) => c.messages[0].content)).toEqual(['Unrelated question', 'Extend this'])
+    expect(callStructured.mock.calls[1][1].input.conversation).toEqual([])
+
+    claudeReplies(db, { reply: 'Shorter now.', change_note: 'Extend config, shorter', blocks_json: JSON.stringify(edited) })
+    const afterFollowUp = await sendLessonMessage(db, lessonId, { message: 'shorter', conversation_id: first.id })
+    const input = callStructured.mock.calls[2][1].input
+    // The follow-up is about the block and passage the conversation started on, and sees the pending edit.
+    expect(input.note).toEqual({ message: 'shorter', about_block_id: 'c1', selected_text: null })
+    expect(input.conversation.map((m: { content: string }) => m.content)).toEqual(['Extend this', 'Extended it.'])
+    expect(input.conversation[0].selected_text).toBe('Text')
+    expect(input.conversation[1].edit).toMatchObject({ status: 'pending', changes: [{ kind: 'changed', block: { body_markdown: 'Longer text' } }] })
+    expect(afterFollowUp).toHaveLength(2)
+    expect(afterFollowUp.find((c) => c.id === first.id)!.messages.map((m) => m.content)).toEqual(['Extend this', 'Extended it.', 'shorter', 'Shorter now.'])
+    expect(proposals()).toHaveLength(2) // the follow-up's edit supersedes the first
+  })
+
+  it('rejects a follow-up in a conversation from another lesson', async () => {
+    claudeReplies(db, { reply: 'Ok', change_note: '', blocks_json: '[]' })
+    const otherLesson = createLesson(db, { topicId: createTopic(db, USER, { title: 'Other' }).id, title: 'O', origin: 'ai', blocks, createdBy: 'ai' }).lessonId
+    const [other] = await sendLessonMessage(db, otherLesson, { message: 'note' })
+    await expect(sendLessonMessage(db, lessonId, { message: 'reply', conversation_id: other.id })).rejects.toThrow(/Conversation/)
   })
 
   it('turns an edited block list into one proposal, and gives Claude the answers to the block', async () => {

@@ -6,6 +6,7 @@ import { isInteractive, type Block, type InteractiveBlock } from '../../../share
 import { api, useAction, useApi } from '../api'
 import { QuestionCard } from '../components/lesson/Questions'
 import { ConceptBlock, DiagramBlock, StepsBlock } from '../components/lesson/TeachingBlocks'
+import { partStates } from '../components/lesson/progress'
 import { useStudySession } from '../components/lesson/useStudySession'
 import { formatDate, percent } from '../components/status'
 import { Breadcrumbs, topicCrumbs } from '../components/Breadcrumbs'
@@ -36,7 +37,7 @@ const label = (i: number) => String(i + 1).padStart(2, '0')
 export function LessonPage({ lessonId, aiAvailable }: { lessonId: string; aiAvailable: boolean }) {
   const { data: lesson, error } = useApi<LessonView>(`/lessons/${lessonId}`)
   // Kept outside <Lesson> so the panel stays open when an accepted edit loads the new version.
-  const [coauthor, setCoauthor] = useState<{ open: boolean; blockId: string | null; draft?: string }>({ open: false, blockId: null })
+  const [coauthor, setCoauthor] = useState<{ open: boolean; blockId: string | null; draft?: string; quote?: string }>({ open: false, blockId: null })
   useEffect(() => {
     const onNote = (e: Event) => setCoauthor({ open: true, ...(e as CustomEvent<NoteEventDetail>).detail })
     window.addEventListener(NOTE_EVENT, onNote)
@@ -57,7 +58,9 @@ export function LessonPage({ lessonId, aiAvailable }: { lessonId: string; aiAvai
           lesson={lesson}
           blockId={coauthor.blockId}
           draft={coauthor.draft}
+          quote={coauthor.quote}
           setBlockId={(blockId) => setCoauthor({ open: true, blockId })}
+          clearQuote={() => setCoauthor((c) => ({ open: true, blockId: c.blockId }))}
           aiAvailable={aiAvailable}
           onClose={() => setCoauthor({ open: false, blockId: null })}
         />
@@ -72,6 +75,13 @@ function Lesson({ lesson, aiAvailable, onNote }: { lesson: LessonView; aiAvailab
   const { sections, project } = toSections(lesson.blocks)
   const questions = lesson.blocks.filter(isInteractive)
   const scroll = (id: string) => document.getElementById(`block-${id}`)?.scrollIntoView({ behavior: 'smooth' })
+  // Progress through the lesson's parts (the sections, then the project), shown when there is something to answer.
+  const parts = [...sections.map((s) => ({ id: s.id, title: s.title, blocks: s.blocks })), ...(project ? [{ id: project.id, title: 'Project', blocks: [project] }] : [])]
+  const states = partStates(parts.map((p) => p.blocks), lesson.items)
+  const tracked = questions.length > 0
+  const doneCount = states.filter((s) => s === 'done').length
+  const next = states.findIndex((s) => s !== 'done')
+  const partLabel = (i: number) => (parts[i].id === project?.id ? 'the project' : `${label(i)} ${parts[i].title}`)
 
   const renderBlock = (b: Block) => {
     switch (b.type) {
@@ -111,6 +121,18 @@ function Lesson({ lesson, aiAvailable, onNote }: { lesson: LessonView; aiAvailab
               : 'This lesson has no questions yet, so it cannot measure what you remember.'}
           </p>
           {!questions.length && <AddQuestions lessonId={lesson.id} aiAvailable={aiAvailable} />}
+          {tracked && doneCount > 0 && (
+            <p className="lesson-progress">
+              {doneCount} of {parts.length} parts done
+              {next !== -1 ? (
+                <button className="btn link small" onClick={() => scroll(parts[next].id)}>
+                  Continue with {partLabel(next)} ↓
+                </button>
+              ) : (
+                ' · all finished'
+              )}
+            </p>
+          )}
         </div>
         <button className="btn" onClick={() => onNote(null)}>
           ✎ Notes & edits
@@ -119,24 +141,41 @@ function Lesson({ lesson, aiAvailable, onNote }: { lesson: LessonView; aiAvailab
       <div className="article-layout">
         <aside className="toc">
           <span>In this lesson</span>
-          {sections.map((s, i) => (
-            <button key={s.id} onClick={() => scroll(s.id)}>
-              <b>{label(i)}</b>
-              {s.title}
-            </button>
-          ))}
-          {project && (
-            <button onClick={() => scroll(project.id)}>
-              <b>✦</b>
-              Project
-            </button>
+          {tracked && (
+            <div className="toc-progress" aria-label={`${doneCount} of ${parts.length} parts done`}>
+              <div className="progress-segments">
+                {states.map((s, i) => (
+                  <i key={parts[i].id} className={s} />
+                ))}
+              </div>
+              <small>
+                {doneCount} of {parts.length} done
+              </small>
+            </div>
           )}
+          {parts.map((p, i) => {
+            const state = tracked ? states[i] : 'todo'
+            return (
+              <button
+                key={p.id}
+                className={`${tracked ? state : ''} ${tracked && i === next ? 'next' : ''}`}
+                onClick={() => scroll(p.id)}
+                title={tracked ? { done: 'Done', started: 'Started: some questions answered', todo: 'Not started' }[state] : undefined}
+              >
+                <b>{state === 'done' ? '✓' : p.id === project?.id ? '✦' : label(i)}</b>
+                {p.title}
+              </button>
+            )
+          })}
           <Mastery measurement={lesson.measurement} />
         </aside>
         <div className="article-body">
           {sections.map((s, i) => (
             <section className="article-section" id={`block-${s.id}`} key={s.id}>
-              <div className="section-number">{label(i)}</div>
+              <div className={`section-number ${tracked ? states[i] : ''}`}>
+                {label(i)}
+                {tracked && states[i] === 'done' && <span className="section-done" title="Done">✓</span>}
+              </div>
               <div>
                 <h2>{s.title}</h2>
                 {s.blocks.map((b) => (

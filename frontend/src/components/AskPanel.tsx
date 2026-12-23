@@ -1,15 +1,18 @@
 // Select any text, then ask Claude about it. A button appears next to the selection; the panel
 // keeps the questions and answers until the page changes. Nothing is saved, so on a lesson an
-// answer can be turned into a note, which goes through Notes & edits as usual.
+// answer can be turned into a note, which goes through Notes & edits as usual. On a lesson,
+// Edit this opens Notes & edits straight away with the selection quoted.
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import type { AskAnswer, AskInput } from '../../../shared/api'
 import { api } from '../api'
 import type { Route } from '../router'
 import { Markdown } from './lesson/Markdown'
 
-/** Fired with { blockId, draft } to open Notes & edits on the lesson page. */
+/** Fired with { blockId, draft, quote } to open Notes & edits on the lesson page. */
 export const NOTE_EVENT = 'learning-studio:note'
-export type NoteEventDetail = { blockId: string | null; draft: string }
+export type NoteEventDetail = { blockId: string | null; draft?: string; quote?: string }
+
+const openNote = (detail: NoteEventDetail) => window.dispatchEvent(new CustomEvent<NoteEventDetail>(NOTE_EVENT, { detail }))
 
 interface Quote {
   text: string
@@ -94,19 +97,30 @@ export function AskSelection({ route, aiAvailable }: { route: Route; aiAvailable
     window.getSelection()?.removeAllRanges()
     clearSelection()
   }
+  const edit = () => {
+    if (!selection) return
+    openNote({ blockId: selection.blockId, quote: selection.text })
+    setOpen(false)
+    window.getSelection()?.removeAllRanges()
+    clearSelection()
+  }
 
   return (
     <>
       {selection && (
-        <button
+        <div
           className={`ask-float ${selection.below ? 'below' : ''}`}
           style={{ left: selection.x, top: selection.y }}
-          // Keep the selection when the button is pressed.
+          // Keep the selection when a button is pressed.
           onMouseDown={(e) => e.preventDefault()}
-          onClick={ask}
         >
-          ✦ Ask Claude
-        </button>
+          <button onClick={ask}>✦ Ask Claude</button>
+          {route.page === 'lesson' && (
+            <button onClick={edit} title="Ask Claude to change this part of the lesson">
+              ✎ Edit this
+            </button>
+          )}
+        </div>
       )}
       {open && (
         <AskPanel
@@ -190,8 +204,8 @@ function AskPanel({
     }
   }
   const toNote = (x: Exchange) => {
-    const draft = `While reading "${x.selection.slice(0, 300)}" I asked: ${x.question}\n\nClaude explained: ${x.answer.slice(0, 1500)}\n\nMake the lesson clearer on this.`
-    window.dispatchEvent(new CustomEvent<NoteEventDetail>(NOTE_EVENT, { detail: { blockId: x.blockId, draft } }))
+    const draft = `I asked: ${x.question}\n\nClaude explained: ${x.answer.slice(0, 1500)}\n\nMake the lesson clearer on this.`
+    openNote({ blockId: x.blockId, quote: x.selection, draft })
     onClose()
   }
 
