@@ -13,6 +13,8 @@ Personal learning map: TypeScript end to end (Node 26+, Hono API, React + Vite U
 - `npm run dev`: API on :8787 (restarts on change) + Vite on :5173 (proxies `/api`)
 - `npm test`: Vitest, in-memory database (`backend/test/`)
 - `npm run typecheck`: run after every change
+- `npm run smoke`: after `npm run build`, a headless-browser pass over the main pages on a throwaway database, AI off (`SMOKE_BROWSER_CHANNEL=msedge` uses an installed browser). Extend it when adding a page
+- CI (`.github/workflows/ci.yml`) runs typecheck, tests, build, `npm audit --audit-level=high`, `npm audit signatures`, the smoke test and dependency review; `codeql.yml` scans the code and workflows. Pin new actions to a commit SHA
 - `npm run ai:smoke`: one real Capture call against a throwaway database (costs money; needs `ANTHROPIC_API_KEY`)
 - `npm run ai:lesson [-- "Topic" [--brief "…"] | -- --questions]`: one real lesson generation (with a planner turn when `--brief` is given), printed and saved under `data/lesson-samples/` (costs money)
 - `npm run db:replay`: rebuild `review_item_state` from attempts

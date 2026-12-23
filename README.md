@@ -73,6 +73,7 @@ set `LEARNING_MODEL=claude-opus-5-5`.
 | `npm run build` then `npm start` | Build the UI and serve it from the API on port 8787 |
 | `npm test` | Backend tests (Vitest, in-memory database) |
 | `npm run typecheck` | TypeScript across `backend`, `frontend` and `shared` |
+| `npm run smoke` | After `npm run build`: opens the main pages in headless Chromium on a throwaway database (AI off). Needs `npx playwright install chromium` once, or `SMOKE_BROWSER_CHANNEL=msedge` (or `chrome`) to use an installed browser |
 | `npm run ai:smoke` | Run Capture on the sample brain-dump against a throwaway database and print the suggestions (calls the API) |
 | `npm run ai:lesson` | Generate a lesson in a throwaway database and print it for prompt review (calls the API). Pass a topic title, `--brief "…"` (and `--level applied`) to run the planner first, or `--questions` for the imported article |
 | `npm run db:reset` | Delete the local database and reload the starter map |

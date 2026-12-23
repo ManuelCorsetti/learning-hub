@@ -19,6 +19,7 @@
     "ai:smoke": "tsx --disable-warning=ExperimentalWarning backend/scripts/ai-smoke.ts",
     "ai:lesson": "tsx --disable-warning=ExperimentalWarning backend/scripts/generate-lesson.ts",
     "ai:runs": "tsx --disable-warning=ExperimentalWarning backend/scripts/ai-runs.ts",
+    "smoke": "tsx --disable-warning=ExperimentalWarning backend/scripts/smoke.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },
@@ -41,6 +42,7 @@
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.1.2",
     "concurrently": "10.0.6",
+    "playwright": "1.65.2",
     "tsx": "4.23.15",
     "typescript": "7.0.2",
     "vite": "8.4.5",
