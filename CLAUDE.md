@@ -32,7 +32,7 @@ Personal learning map: TypeScript end to end (Node 26+, Hono API, React + Vite U
 
 - **AI proposes, the user decides.** AI output that changes the map becomes `proposals` rows, never direct writes.
 - **AI generates data, never code.** Claude fills JSON for fixed components.
-- **Every Claude call goes through `callStructured()`** (Zod validation, one retry with the errors, logged in `ai_runs`). Default model `claude-opus-5-5`.
+- **Every Claude call goes through `callStructured()`** (Zod validation, one retry with the errors, logged in `ai_runs`). Default model `claude-opus-5-6`; Settings offers it and `claude-sonnet-5-6`; free-text grading uses `claude-haiku-5-5`. A `schema_enforcement_failed` stop discards the output and resends.
 - **Status is measured.** Never store a hand-entered progress or mastery value. Users can only set `status_override`.
 - **Archive, don't delete.** Record a `topic_events` row for every topic change, via `recordEvent()`.
 - Enumerations live in `shared/domain.ts`, not in SQL CHECK constraints.

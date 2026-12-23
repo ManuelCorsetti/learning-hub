@@ -40,7 +40,21 @@ describe('request parameters by model', () => {
     const db = openDb(':memory:')
     await callStructured(db, { task: 'capture', promptName: 'capture', schema, input: {} })
     expect(create.mock.calls[0][0]).toMatchObject({ betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' })
-    expect(supportsServerFallback('claude-sonnet-5-5')).toBe(true)
+    expect(supportsServerFallback('claude-opus-5-6')).toBe(true)
+    expect(supportsServerFallback('claude-sonnet-5-6')).toBe(true)
     expect(supportsServerFallback('claude-haiku-5-5')).toBe(false)
+  })
+})
+
+describe('schema enforcement failure', () => {
+  it('discards the output and resends the same request', async () => {
+    create
+      .mockReset()
+      .mockResolvedValueOnce({ ...reply('{"ok":'), stop_reason: 'schema_enforcement_failed' })
+      .mockResolvedValueOnce(reply('{"ok":true}'))
+    const { result } = await callStructured(openDb(':memory:'), { task: 'capture', promptName: 'capture', schema, input: {} })
+    expect(result).toEqual({ ok: true })
+    expect(create).toHaveBeenCalledTimes(2)
+    expect(create.mock.calls[1][0].messages).toHaveLength(1)
   })
 })

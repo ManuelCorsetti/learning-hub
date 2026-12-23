@@ -103,11 +103,15 @@ export const REVIEW_STATES = ['new', 'learning', 'review', 'relearning'] as cons
 export type ReviewState = (typeof REVIEW_STATES)[number]
 
 /** Models the user can switch between in Settings. */
-export const MODELS = ['claude-opus-5-5', 'claude-sonnet-5-5'] as const
+export const MODELS = ['claude-opus-5-6', 'claude-sonnet-5-6'] as const
 export type Model = (typeof MODELS)[number]
-export const MODEL_LABELS: Record<Model, string> = {
+/** Display names, including models older Claude calls ran on. */
+export const MODEL_LABELS: Record<string, string> = {
+  'claude-opus-5-6': 'Opus 5.6',
+  'claude-sonnet-5-6': 'Sonnet 5.6',
   'claude-opus-5-5': 'Opus 5.5',
   'claude-sonnet-5-5': 'Sonnet 5.5',
+  'claude-haiku-5-5': 'Haiku 5.5',
 }
 
 /** Guidance for Build lesson; the order between lessons comes from prerequisites. */

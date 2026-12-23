@@ -27,7 +27,9 @@ dimensional-modelling article is imported as a lesson (text only, no questions y
 **AI features** (Capture, Organise, Build lesson, the "why" lines on Next up) need an
 Anthropic API key. Set `ANTHROPIC_API_KEY` in your shell, or copy `.env.example`
 to `.env`. Without a key everything else works and the AI buttons are disabled.
-The default model is `claude-opus-5-5`; set `LEARNING_MODEL` to change it.
+The default model is `claude-opus-5-6`; set `LEARNING_MODEL` to change it. Opus 5.6
+needs 30-day data retention on your Anthropic organization; under zero data retention,
+set `LEARNING_MODEL=claude-opus-5-5`.
 
 ## Try it
 
@@ -41,7 +43,7 @@ The default model is `claude-opus-5-5`; set `LEARNING_MODEL` to change it.
    panel: status override, links, goals, resources and history.
 5. Add a **goal** and link topics to it. They move up in **Next up**.
 6. Fill in your profile in **Settings** (your role, stack and goals) and pick
-   Opus 5.5 or Sonnet 5.5. Every Claude request uses both.
+   Opus 5.6 or Sonnet 5.6. Every Claude request uses both.
 7. Open a topic page and click **Build lesson**: choose a level, write a brief,
    and plan it with Claude, who may ask a question or two before writing. For
    the imported dimensional-modelling lesson, use **Add questions** on the
