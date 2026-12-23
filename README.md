@@ -11,7 +11,7 @@ your answers drive a spaced-repetition scheduler (FSRS) that measures mastery.
 
 ## Run locally
 
-Needs Node 22 or later.
+Needs Node 26 or later (`.nvmrc` pins 26). `npm install` refuses older versions.
 
 ```bash
 npm install

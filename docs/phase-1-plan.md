@@ -22,7 +22,7 @@ testing come in Phase 2. Phase 1 is useful on its own.
 
 ## Stack
 
-**Decided: TypeScript end to end** on Node 22+. One language, one `npm` toolchain,
+**Decided: TypeScript end to end** on Node 26+. One language, one `npm` toolchain,
 and schemas shared between the API and the UI (`shared/`).
 
 | Concern | Choice | Notes |
