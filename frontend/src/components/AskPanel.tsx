@@ -7,6 +7,7 @@ import type { AskAnswer, AskInput } from '../../../shared/api'
 import { api } from '../api'
 import type { Route } from '../router'
 import { Markdown } from './lesson/Markdown'
+import { PanelTab } from './PanelTab'
 
 /** Fired with { blockId, draft, quote } to open Notes & edits on the lesson page. */
 export const NOTE_EVENT = 'learning-studio:note'
@@ -87,6 +88,8 @@ export function AskSelection({ route, aiAvailable }: { route: Route; aiAvailable
   // Asking during Practice would defeat the point of recalling the answer.
   const [selection, clearSelection] = useSelection(aiAvailable && route.page !== 'practice')
   const [open, setOpen] = useState(false)
+  // Minimised, the panel stays mounted (and keeps any answer in progress) behind a tab, so the page can be read.
+  const [minimized, setMinimized] = useState(false)
   const [quote, setQuote] = useState<Quote | null>(null)
   const [thread, setThread] = useState<Exchange[]>([])
 
@@ -94,13 +97,14 @@ export function AskSelection({ route, aiAvailable }: { route: Route; aiAvailable
     if (!selection) return
     setQuote({ text: selection.text, blockId: selection.blockId })
     setOpen(true)
+    setMinimized(false)
     window.getSelection()?.removeAllRanges()
     clearSelection()
   }
   const edit = () => {
     if (!selection) return
     openNote({ blockId: selection.blockId, quote: selection.text })
-    setOpen(false)
+    setMinimized(true)
     window.getSelection()?.removeAllRanges()
     clearSelection()
   }
@@ -129,7 +133,8 @@ export function AskSelection({ route, aiAvailable }: { route: Route; aiAvailable
           setQuote={setQuote}
           thread={thread}
           setThread={setThread}
-          onClose={() => setOpen(false)}
+          minimized={minimized}
+          setMinimized={setMinimized}
         />
       )}
     </>
@@ -142,18 +147,22 @@ function AskPanel({
   setQuote,
   thread,
   setThread,
-  onClose,
+  minimized,
+  setMinimized,
 }: {
   route: Route
   quote: Quote | null
   setQuote: (q: Quote | null) => void
   thread: Exchange[]
   setThread: (t: Exchange[]) => void
-  onClose: () => void
+  minimized: boolean
+  setMinimized: (m: boolean) => void
 }) {
   const [text, setText] = useState('')
   const [asking, setAsking] = useState<{ selection: string; question: string } | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // Answers that arrived while minimised are flagged on the tab.
+  const [seen, setSeen] = useState(thread.length)
   const input = useRef<HTMLTextAreaElement>(null)
   const end = useRef<HTMLDivElement>(null)
   // A follow-up without a new selection is about the last one.
@@ -161,16 +170,19 @@ function AskPanel({
   const about = quote ?? (last ? { text: last.selection, blockId: last.blockId } : null)
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setMinimized(true)
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+  }, [setMinimized])
   useEffect(() => {
-    input.current?.focus()
-  }, [quote])
+    if (!minimized) input.current?.focus()
+  }, [quote, minimized])
   useEffect(() => {
+    if (minimized) return
+    setSeen(thread.length)
     end.current?.scrollIntoView({ block: 'end' })
-  }, [thread.length, asking])
+  }, [thread.length, asking, minimized])
+  const unread = thread.length > seen
 
   const send = async (question: string) => {
     if (!about || !question.trim() || asking) return
@@ -206,92 +218,102 @@ function AskPanel({
   const toNote = (x: Exchange) => {
     const draft = `I asked: ${x.question}\n\nClaude explained: ${x.answer.slice(0, 1500)}\n\nMake the lesson clearer on this.`
     openNote({ blockId: x.blockId, quote: x.selection, draft })
-    onClose()
+    setMinimized(true)
   }
 
   return (
-    <aside className="panel ask-panel" aria-label="Ask Claude">
-      <div className="panel-head">
-        <h2>Ask Claude</h2>
-        <button className="icon-btn close" onClick={onClose} aria-label="Close">
-          ×
-        </button>
-      </div>
-      <p className="small muted">
-        Select any text on the page and ask about it. Answers are not saved{route.page === 'lesson' && '; turn one into a note to improve the lesson'}.
-      </p>
-      <div className="stack">
-        {thread.map((x, i) => (
-          <div key={i} className="stack">
-            {(i === 0 || thread[i - 1].selection !== x.selection) && <blockquote className="ask-quote">{x.selection}</blockquote>}
-            <div className="chat-msg user">{x.question}</div>
-            <div className="chat-msg assistant">
-              <Markdown text={x.answer} />
-              {route.page === 'lesson' && (
-                <button className="btn link small ask-note" onClick={() => toNote(x)}>
-                  ✎ Turn into a note on the lesson
-                </button>
+    <>
+      {minimized && (
+        <PanelTab
+          label="✦ Ask Claude"
+          highlight={unread}
+          onOpen={() => setMinimized(false)}
+          status={asking ? <span className="spinner" aria-label="Claude is answering" /> : unread ? <b>New answer</b> : thread.length > 0 && <small>{thread.length}</small>}
+        />
+      )}
+      <aside className={`panel ask-panel ${minimized ? 'minimized' : ''}`} aria-label="Ask Claude">
+        <div className="panel-head">
+          <h2>Ask Claude</h2>
+          <button className="icon-btn minimise" onClick={() => setMinimized(true)} aria-label="Minimise" title="Minimise to read the page; your conversation stays">
+            ›
+          </button>
+        </div>
+        <p className="small muted">
+          Select any text on the page and ask about it. Answers are not saved{route.page === 'lesson' && '; turn one into a note to improve the lesson'}.
+        </p>
+        <div className="stack">
+          {thread.map((x, i) => (
+            <div key={i} className="stack">
+              {(i === 0 || thread[i - 1].selection !== x.selection) && <blockquote className="ask-quote">{x.selection}</blockquote>}
+              <div className="chat-msg user">{x.question}</div>
+              <div className="chat-msg assistant">
+                <Markdown text={x.answer} />
+                {route.page === 'lesson' && (
+                  <button className="btn link small ask-note" onClick={() => toNote(x)}>
+                    ✎ Turn into a note on the lesson
+                  </button>
+                )}
+              </div>
+              {i === thread.length - 1 && !quote && !asking && x.follow_ups.length > 0 && (
+                <div className="chip-row">
+                  {x.follow_ups.map((f) => (
+                    <button key={f} className="chip ask-chip" onClick={() => send(f)}>
+                      {f}
+                    </button>
+                  ))}
+                </div>
               )}
             </div>
-            {i === thread.length - 1 && !quote && !asking && x.follow_ups.length > 0 && (
+          ))}
+          {asking && (
+            <>
+              {asking.selection !== thread.at(-1)?.selection && <blockquote className="ask-quote">{asking.selection}</blockquote>}
+              <div className="chat-msg user">{asking.question}</div>
+              <p className="working">
+                <span className="spinner" /> Claude is reading the page.
+              </p>
+            </>
+          )}
+          <div ref={end} />
+        </div>
+        <form className="stack ask-form" onSubmit={submit}>
+          {quote && !asking && (
+            <>
+              <div className="ask-quote-row">
+                <blockquote className="ask-quote">{quote.text}</blockquote>
+                {thread.length > 0 && (
+                  <button type="button" className="icon-btn" onClick={() => setQuote(null)} aria-label="Ask about the previous selection instead">
+                    ×
+                  </button>
+                )}
+              </div>
               <div className="chip-row">
-                {x.follow_ups.map((f) => (
-                  <button key={f} className="chip ask-chip" onClick={() => send(f)}>
-                    {f}
+                {STARTERS.map((s) => (
+                  <button key={s} type="button" className="chip ask-chip" onClick={() => send(s)}>
+                    {s}
                   </button>
                 ))}
               </div>
-            )}
+            </>
+          )}
+          {!about && <p className="small muted">Select some text on the page first.</p>}
+          <textarea
+            ref={input}
+            rows={2}
+            value={text}
+            disabled={!about || Boolean(asking)}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={onKeyDown}
+            placeholder={quote ? 'What do you want to know about this?' : 'Ask a follow-up'}
+          />
+          <div>
+            <button className="btn small primary" disabled={!about || Boolean(asking) || !text.trim()}>
+              Ask
+            </button>
           </div>
-        ))}
-        {asking && (
-          <>
-            {asking.selection !== thread.at(-1)?.selection && <blockquote className="ask-quote">{asking.selection}</blockquote>}
-            <div className="chat-msg user">{asking.question}</div>
-            <p className="working">
-              <span className="spinner" /> Claude is reading the page.
-            </p>
-          </>
-        )}
-        <div ref={end} />
-      </div>
-      <form className="stack ask-form" onSubmit={submit}>
-        {quote && !asking && (
-          <>
-            <div className="ask-quote-row">
-              <blockquote className="ask-quote">{quote.text}</blockquote>
-              {thread.length > 0 && (
-                <button type="button" className="icon-btn" onClick={() => setQuote(null)} aria-label="Ask about the previous selection instead">
-                  ×
-                </button>
-              )}
-            </div>
-            <div className="chip-row">
-              {STARTERS.map((s) => (
-                <button key={s} type="button" className="chip ask-chip" onClick={() => send(s)}>
-                  {s}
-                </button>
-              ))}
-            </div>
-          </>
-        )}
-        {!about && <p className="small muted">Select some text on the page first.</p>}
-        <textarea
-          ref={input}
-          rows={2}
-          value={text}
-          disabled={!about || Boolean(asking)}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={onKeyDown}
-          placeholder={quote ? 'What do you want to know about this?' : 'Ask a follow-up'}
-        />
-        <div>
-          <button className="btn small primary" disabled={!about || Boolean(asking) || !text.trim()}>
-            Ask
-          </button>
-        </div>
-        {error && <p className="error">{error}</p>}
-      </form>
-    </aside>
+          {error && <p className="error">{error}</p>}
+        </form>
+      </aside>
+    </>
   )
 }
