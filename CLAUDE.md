@@ -27,6 +27,7 @@ Personal learning map: TypeScript end to end (Node 26+, Hono API, React + Vite U
 - `backend/src/db/migrations/`: numbered SQL files, applied on start. Add a new file; never edit an applied one.
 - `frontend/src/pages`, `frontend/src/components` (lesson widgets and the diagram registry in `components/lesson/`); hash routes in `router.tsx`. Styles in one `styles.css` using the Studio tokens.
 - `prompts/*.txt`: system prompts, one per AI task.
+- Diagrams in Claude's text are ```mermaid fences in Markdown, drawn by `components/lesson/MermaidDiagram.tsx` (loaded on demand, strict mode, SVG labels); text that does not parse shows as code. Never ASCII diagrams.
 
 ## Rules
 
