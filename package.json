@@ -30,7 +30,7 @@
     "@xyflow/react": "13.1.0",
     "highlight.js": "11.13.0",
     "hono": "5.0.3",
-    "mermaid": "12.4.1",
+    "mermaid": "13.0.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "ts-fsrs": "5.4.2",
